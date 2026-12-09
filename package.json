@@ -1,0 +1,50 @@
+{
+  "name": "dsh-snowbreak-vow",
+  "version": "1.0.1",
+  "type": "module",
+  "description": "尘白恒约 · 22 位恒约伴侣与双数据源额度卡",
+  "main": "./lib/host.js",
+  "exports": {
+    ".": "./lib/host.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "assets",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-connection"
+      ]
+    }
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "snowbreak",
+    "companion",
+    "quota"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "verify": "node scripts/verify.mjs"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ak471220/dsh-snowbreak-vow.git"
+  },
+  "homepage": "https://github.com/ak471220/dsh-snowbreak-vow#readme"
+}

@@ -1,0 +1,25 @@
+# 尘白恒约 · DSH 版
+
+DeepSeek Harness 的《尘白禁区》同人窗口伴侣，内置 22 位角色，支持 DeepSeek API 与 Codex 订阅读数。
+
+A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance and Codex subscription quota.
+
+## 安装
+
+在 DSH 的「插件」页面选择「添加插件」，输入 `dsh-snowbreak-vow`，也可选取同名的本地 `.tgz` 安装包。安装后启用插件。已在 DSH 0.2.2-rc.5 的桌面端和 Web 端验证。
+
+## 使用
+
+- 单击人物打开额度卡，再点一次查看悄悄话。拖动人物可在窗口内挪动，松手时靠近边缘会按立绘可见范围吸附。悄悄话按文字高度贴近人物。
+- 「自动」按当前会话的模型提供方切换读数，也可以手动选 DeepSeek 或 Codex。
+- DeepSeek 使用 DSH 配置的官方 API 凭据查询余额。今日 Token 自插件启用起记录，由 DeepSeek 官方 API 提供方的用量事件统计。额度卡按北京时间显示高峰或低峰，以及下一时段倒计时。随包内置 2026、2027 年假期表。 [DeepSeek API 计费时段](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+- Codex 由 DSH 的 `dsh-codex-subscription` 提供读数，需要先启用该插件并登录 Codex。
+- 右键人物打开恒约伴侣设置。可以切换角色、调节大小和镜像、关闭点击声。每个角色可独立选择额度背景和透明 PNG 或 WebP 待机立绘。
+
+角色偏好、自定义背景和自定义立绘保存在当前 DSH 界面的本地存储。DeepSeek 今日 Token 汇总保存在当前 DSH 服务端的数据目录。
+
+## 开发
+
+需要 Node.js 24 或更新版本。执行 `npm run build` 生成 `lib/`，再执行 `npm run verify` 检查 npm 打包清单和图片元数据。正式发版使用与 `package.json` 版本一致的 Git 标签。
+
+《尘白禁区》同人项目，角色及相关游戏元素归各自权利方所有。

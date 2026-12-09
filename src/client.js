@@ -1,0 +1,513 @@
+const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = require("react");
+const api = "/api/snowbreak-vow/";
+const registry = "dsh-snowbreak-vow";
+const storage = registry + ":preferences";
+const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true };
+const sources = { auto: "自动", deepseek: "DeepSeek", codex: "Codex" };
+const cap = (n, min, max) => Math.max(min, Math.min(max, n));
+const art = id => api + "art/" + id + ".png";
+const defaultArt = art("quota");
+const viewportSize = () => [document.documentElement.clientWidth, document.documentElement.clientHeight];
+const wholeImage = { left: 0, top: 0, right: 1, bottom: 1, aspect: 1 };
+
+function imageBounds(image, width, height) {
+  const canvas = document.createElement("canvas");
+  const sample = 320 / Math.max(width, height);
+  canvas.width = Math.max(1, Math.round(width * sample));
+  canvas.height = Math.max(1, Math.round(height * sample));
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  let left = canvas.width, top = canvas.height, right = 0, bottom = 0;
+  let hasTransparency = false;
+  for (let y = 0, index = 3; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++, index += 4) {
+      const alpha = pixels[index];
+      hasTransparency ||= alpha < 16;
+      if (alpha <= 32) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + 1);
+      bottom = Math.max(bottom, y + 1);
+    }
+  }
+  if (right <= left || bottom <= top) return null;
+  return { left: left / canvas.width, top: top / canvas.height, right: right / canvas.width,
+    bottom: bottom / canvas.height, aspect: width / height, hasTransparency };
+}
+
+function portraitFrame(bounds, size, mirror) {
+  const visibleWidth = bounds.aspect * (bounds.right - bounds.left);
+  const visibleHeight = bounds.bottom - bounds.top;
+  const imageHeight = size / Math.max(visibleWidth, visibleHeight);
+  const imageWidth = imageHeight * bounds.aspect;
+  return {
+    width: imageHeight * visibleWidth,
+    height: imageHeight * visibleHeight,
+    imageWidth, imageHeight,
+    imageX: -imageWidth * (mirror ? 1 - bounds.right : bounds.left),
+    imageY: -imageHeight * bounds.top,
+  };
+}
+
+const shanghaiOffset = 8 * 3_600_000;
+const dayLength = 24 * 3_600_000;
+const peakStarts = [9, 14];
+const peakEnds = [12, 18];
+// State Council holiday closures. DeepSeek lists weekends as off-peak as well.
+const holidays = {
+  2026: [[101, 103], [215, 223], [404, 406], [501, 505], [619, 621], [925, 927], [1001, 1007]],
+  2027: [[101, 103], [205, 213], [403, 405], [501, 505], [609, 609], [915, 915], [1001, 1007]],
+};
+
+function pricingPeriod(now) {
+  const local = new Date(now + shanghaiOffset);
+  const midnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  const isWeekday = date => date.getUTCDay() >= 1 && date.getUTCDay() <= 5;
+  const isHoliday = (date, ranges) => {
+    const md = (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+    return ranges.some(([first, last]) => first <= md && md <= last);
+  };
+  const ranges = holidays[local.getUTCFullYear()];
+  if (!ranges && isWeekday(local)) return null;
+  const hour = local.getUTCHours();
+  const hot = !!ranges && !isHoliday(local, ranges) && isWeekday(local) &&
+    peakStarts.some((start, index) => hour >= start && hour < peakEnds[index]);
+  for (let day = midnight; day <= midnight + 14 * dayLength; day += dayLength) {
+    const date = new Date(day);
+    if (!isWeekday(date)) continue;
+    const period = holidays[date.getUTCFullYear()];
+    if (!period) break;
+    if (isHoliday(date, period)) continue;
+    for (const hour of hot ? peakEnds : peakStarts) {
+      const next = day + hour * 3_600_000 - shanghaiOffset;
+      if (next > now) return { hot, next };
+    }
+  }
+  return { hot, next: null };
+}
+
+function PeakClock() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const period = pricingPeriod(now);
+  const seconds = period?.next ? Math.ceil((period.next - now) / 1000) : null;
+  const clock = seconds === null ? "" : [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, "0")).join(":");
+  return h("div", { className: "sv-peak", "data-period": !period ? "unknown" : period.hot ? "peak" : "offpeak",
+    title: "北京时间 · 工作日 09:00–12:00、14:00–18:00 高峰，周末与法定节假日为低峰" },
+    h("i", { "aria-hidden": true }), h("b", null, !period ? "时段待同步" : period.hot ? "高峰时段" : "低峰时段"),
+    clock && h("span", null, period.hot ? "距低峰" : "距高峰", h("time", null, clock)));
+}
+
+function getPreferences() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storage)) || {};
+    return {
+      role: typeof raw.role === "string" ? raw.role : defaults.role,
+      source: Object.hasOwn(sources, raw.source) ? raw.source : defaults.source,
+      x: Number.isFinite(raw.x) && raw.x !== .98 ? cap(raw.x, 0, 1) : defaults.x,
+      y: Number.isFinite(raw.y) && raw.y !== .98 ? cap(raw.y, 0, 1) : defaults.y,
+      size: Number.isFinite(raw.size) ? cap(raw.size, 96, 220) : defaults.size,
+      mirror: raw.mirror === true,
+      tapSound: raw.tapSound !== false,
+    };
+  } catch { return { ...defaults }; }
+}
+function providerId() {
+  // The model picker publishes the exact provider ID on the active trigger.
+  const labels = document.querySelectorAll('button [class*="_triggerLabel"] [data-provider-id][data-model-id]');
+  return [...labels].find(label => label.getClientRects().length)?.dataset.providerId || "";
+}
+function currentSource(provider) {
+  if (provider === "deepseek-official") return "deepseek";
+  if (provider === "openai-codex") return "codex";
+  return "";
+}
+function openBackgrounds() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(registry, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("backgrounds");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function storedImage(id, replacement) {
+  const db = await openBackgrounds();
+  try {
+    return await new Promise((resolve, reject) => {
+      const read = replacement === undefined;
+      const tx = db.transaction("backgrounds", read ? "readonly" : "readwrite");
+      const items = tx.objectStore("backgrounds");
+      const req = read ? items.get(id) : replacement === null ? items.delete(id) : items.put(replacement, id);
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = tx.onerror = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+function useRoleImage(id, key, revision) {
+  const [image, setImage] = useState(null);
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    let url;
+    storedImage(key + id).then(data => {
+      if (!active) return;
+      url = data ? URL.createObjectURL(data) : undefined;
+      setImage(url ? { id, url } : null);
+    }).catch(() => { if (active) setImage(null); });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id, key, revision]);
+  return image?.id === id ? image?.url : undefined;
+}
+async function readDeepSeek(force, signal) {
+  const res = await fetch(api + (force ? "deepseek?refresh=1" : "deepseek"), { signal, credentials: "same-origin", cache: "no-store" });
+  if (!res.ok) throw Error("DeepSeek 读数暂不可用");
+  return res.json();
+}
+async function readCodex(rpc, force, signal) {
+  const res = await rpc.call("/api", "codex-subscription/usage", { force }, signal);
+  if (!res?.ok) {
+    return { status: /not signed in|sign-in needs/i.test(res?.error?.message ?? "") ? "login" : "unavailable" };
+  }
+  const bucket = res.value?.rateLimits?.find(limit => limit.id === "codex");
+  const windows = (bucket?.windows || []).filter(w =>
+    Number.isFinite(w?.remainingPercent) && Number.isFinite(w?.windowSeconds) && w.windowSeconds > 0
+  ).map(w => ({
+    left: cap(w.remainingPercent, 0, 100),
+    seconds: w.windowSeconds,
+    reset: Number.isFinite(w.resetsAt) ? w.resetsAt : null,
+  })).sort((a, b) => b.seconds - a.seconds);
+  return windows.length ? { status: "ready", windows } : { status: "unavailable" };
+}
+function formatWindow(s) {
+  if (s === 604800) return "每周";
+  if (s === 86400) return "每日";
+  return s % 3600 === 0 ? s / 3600 + " 小时" : Math.round(s / 60) + " 分钟";
+}
+function percentage(w) {
+  return w.left.toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + "%";
+}
+function resetTime(w) {
+  return w.reset ? new Date(w.reset * 1000).toLocaleString("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+  }) + " 重置" : "重置时间待同步";
+}
+function quotaReading(source, data) {
+  if (!source) return h("p", { className: "sv-message" }, "当前会话没有匹配的读数来源。可在上方手动选择。");
+  if (!data) return h("p", { className: "sv-message" }, "正在同步…");
+  if (source === "deepseek") {
+    return h("div", { className: "sv-read" },
+      data.status === "ready"
+        ? h("div", { className: "sv-balances" }, data.balances.map(({ currency, amount }) =>
+          h("div", { className: "sv-money", key: currency }, h("strong", null, amount), h("small", null, currency))))
+        : h("p", { className: "sv-message" }, ({
+          "no-key": "请先在 DSH 模型设置中配置 DeepSeek 官方 API Key。",
+          auth: "DeepSeek API 凭据需更新。",
+        })[data.status] || "DeepSeek 余额暂不可用。"),
+      Number.isFinite(data.today) && h("div", { className: "sv-reset" }, "今日已记录 " + data.today.toLocaleString("zh-CN") + " Token")
+    );
+  }
+  if (data.status !== "ready") {
+    return h("p", { className: "sv-message" }, data.status === "login"
+      ? "请在 DSH 的 Codex 订阅插件中登录。"
+      : "Codex 读数暂不可用。请确认订阅插件已启用并登录。");
+  }
+  return h("div", { className: "sv-limits" }, data.windows.map(w =>
+    h("div", { className: "sv-window", key: w.seconds },
+      h("div", { className: "sv-pair" }, h("span", null, formatWindow(w.seconds)), h("strong", null, percentage(w))),
+      h("div", { className: "sv-meter", "aria-hidden": true }, h("i", { style: { width: w.left + "%" } })),
+      h("div", { className: "sv-reset" }, resetTime(w))))
+  );
+}
+
+function Widget({ rpc }) {
+  const [prefs, setPrefs] = useState(getPreferences);
+  const [crew, setCrew] = useState([]);
+  const [panel, setPanel] = useState("");
+  const [records, setRecords] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [current, setCurrent] = useState(providerId);
+  const [wall, setWall] = useState(viewportSize);
+  const [float, setFloat] = useState(null);
+  const [backgroundRevision, setBackgroundRevision] = useState(0);
+  const [portraitRevision, setPortraitRevision] = useState(0);
+  const [photoBounds, setPhotoBounds] = useState(null);
+  const [panelHeight, setPanelHeight] = useState(0);
+  const [update, setUpdate] = useState(0);
+  const panelBox = useRef(null);
+  const drag = useRef(null);
+  const audio = useRef(null);
+  const suppressed = useRef(false);
+  const line = useRef(0);
+  const savingImage = useRef(false);
+  const forceNext = useRef(false);
+  const role = crew.find(c => c.id === prefs.role) || crew[0];
+  const source = prefs.source === "auto" ? currentSource(current) : prefs.source;
+  const customPortrait = useRoleImage(role?.id, "portrait:", portraitRevision);
+  const portrait = customPortrait || (role && art(role.id));
+  const backdrop = useRoleImage(role?.id, "", backgroundRevision) || defaultArt;
+  const size = Math.min(prefs.size, Math.max(1, Math.min(...wall)));
+  const visual = portraitFrame((photoBounds?.url === portrait && photoBounds?.bounds) || wholeImage, size, prefs.mirror);
+  const span = [Math.max(0, wall[0] - visual.width), Math.max(0, wall[1] - visual.height)];
+  const x = float ? cap(float[0], 0, span[0]) : prefs.x * span[0];
+  const y = float ? cap(float[1], 0, span[1]) : prefs.y * span[1];
+  const width = Math.max(1, Math.min(276, wall[0] - 8));
+  const quotaHeight = Math.max(1, Math.min(width * 9 / 16, wall[1] - 8));
+  const left = cap(x + visual.width / 2 - width / 2, 4, Math.max(4, wall[0] - width - 4));
+  const cardHeight = panel === "quota" ? quotaHeight : panelHeight || quotaHeight;
+  const below = y + visual.height + 5;
+  const above = y - cardHeight - 5;
+  const top = cap(below + cardHeight + 4 <= wall[1] || above < 4 && wall[1] - below > y ? below : above,
+    4, Math.max(4, wall[1] - cardHeight - 4));
+  const patch = changes => setPrefs(before => ({ ...before, ...changes }));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(api + "crew", { credentials: "same-origin", signal: controller.signal })
+      .then(res => { if (!res.ok) throw Error(); return res.json(); })
+      .then(values => { if (Array.isArray(values)) setCrew(values); })
+      .catch(() => {});
+    const resize = () => {
+      const next = viewportSize();
+      setWall(previous => previous[0] === next[0] && previous[1] === next[1] ? previous : next);
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(document.documentElement);
+    window.addEventListener("resize", resize);
+    return () => {
+      controller.abort();
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+      const context = audio.current;
+      audio.current = null;
+      void context?.close().catch(() => {});
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const node = panelBox.current;
+    if (!node) return;
+    const measure = () => setPanelHeight(node.getBoundingClientRect().height);
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    measure();
+    return () => observer.disconnect();
+  }, [panel]);
+  useEffect(() => {
+    try { localStorage.setItem(storage, JSON.stringify(prefs)); } catch {}
+  }, [prefs]);
+  useEffect(() => {
+    if (!panel) return;
+    const sync = () => setCurrent(providerId());
+    sync();
+    const timer = setInterval(sync, 650);
+    return () => clearInterval(timer);
+  }, [panel]);
+  useEffect(() => {
+    if (panel !== "quota" || !source) return;
+    const controller = new AbortController();
+    const read = async (force = false) => {
+      try {
+        const timeout = AbortSignal.any([controller.signal, AbortSignal.timeout(28000)]);
+        const data = source === "codex" ? await readCodex(rpc, force, timeout) : await readDeepSeek(force, timeout);
+        if (!controller.signal.aborted) setRecords({ source, data });
+      } catch {
+        if (!controller.signal.aborted) setRecords({ source, data: { status: "unavailable" } });
+      }
+    };
+    void read(forceNext.current);
+    forceNext.current = false;
+    const timer = setInterval(read, 60000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [panel, source, update, rpc]);
+  useEffect(() => {
+    if (!panel) return;
+    const esc = e => { if (e.key === "Escape" && !e.defaultPrevented) setPanel(""); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [panel]);
+
+  async function playTap() {
+    if (!prefs.tapSound || !window.AudioContext) return;
+    try {
+      audio.current ??= new AudioContext();
+      const context = audio.current;
+      if (context.state === "suspended") await context.resume();
+      const start = context.currentTime;
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      tone.frequency.setValueAtTime(680, start);
+      tone.frequency.exponentialRampToValueAtTime(360, start + 0.065);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.052, start + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.075);
+      tone.connect(gain).connect(context.destination);
+      tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+      tone.start(start);
+      tone.stop(start + 0.08);
+    } catch {
+      // A blocked audio context should leave taps usable.
+    }
+  }
+  function tap() {
+    if (suppressed.current) { suppressed.current = false; return; }
+    void playTap();
+    setNotice(null);
+    if (panel === "quota") {
+      line.current += 1;
+      setPanel("voice");
+    } else if (panel) setPanel("");
+    else { setCurrent(providerId()); setPanel("quota"); }
+  }
+  function pointerDown(event) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    suppressed.current = false;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, sx: event.clientX, sy: event.clientY, x, y, moved: false };
+  }
+  function pointerMove(event) {
+    const d = drag.current;
+    if (!d || d.id !== event.pointerId) return;
+    const dx = event.clientX - d.sx, dy = event.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 5) return;
+    d.moved = true;
+    setFloat([d.x + dx, d.y + dy]);
+  }
+  function pointerEnd(event, save) {
+    const d = drag.current;
+    if (!d || d.id !== event.pointerId) return;
+    drag.current = null;
+    if (d.moved) {
+      suppressed.current = save;
+      if (save) {
+        const rel = (delta, origin, max) => {
+          const val = cap(origin + delta, 0, max);
+          if (val <= 16 && val <= max - val) return 0;
+          return max - val <= 16 ? 1 : val / max;
+        };
+        patch({ x: rel(event.clientX - d.sx, d.x, span[0]), y: rel(event.clientY - d.sy, d.y, span[1]) });
+      }
+    }
+    setFloat(null);
+  }
+  async function saveImage(file, type) {
+    if (!role || savingImage.current) return;
+    const id = role.id;
+    const isPortrait = type === "portrait";
+    const label = isPortrait ? "立绘" : "背景";
+    savingImage.current = true;
+    try {
+      if (file) {
+        const allowed = isPortrait ? ["image/png", "image/webp"] : ["image/png", "image/jpeg", "image/webp"];
+        if (!allowed.includes(file.type) || file.size > 16 * 1024 * 1024)
+          throw Error(isPortrait ? "请选择 16 MB 以内的透明 PNG 或 WebP" : "请选择 16 MB 以内的 PNG、JPEG 或 WebP");
+        const picture = await createImageBitmap(file);
+        try {
+          if (isPortrait && !imageBounds(picture, picture.width, picture.height)?.hasTransparency)
+            throw Error("请选择透明底的 PNG 或 WebP 立绘");
+        } finally { picture.close(); }
+      }
+      await storedImage(isPortrait ? "portrait:" + id : id, file);
+      (isPortrait ? setPortraitRevision : setBackgroundRevision)(n => n + 1);
+      setNotice({ id, type, text: file ? "已保存当前伴侣的" + label : "已恢复默认" + label });
+    } catch (error) {
+      setNotice({ id, type, text: error?.message?.startsWith("请选择") ? error.message : label + "无法保存，请换一张图片重试" });
+    } finally { savingImage.current = false; }
+  }
+  if (!role) return null;
+  const button = (label, onClick, title = label, extra = {}) =>
+    h("button", { type: "button", onClick, title, "aria-label": title, ...extra }, label);
+  const imageSettings = (type, title, accept, image, restore, hint) =>
+    h("div", { className: "sv-bg-setting" },
+      h("img", { src: image, alt: title }),
+      h("div", null, h("h3", null, title),
+        h("label", { className: "sv-upload" }, "选择图片", h("input", {
+          type: "file", accept, "aria-label": type === "portrait" ? "选择待机立绘" : "选择额度背景图片",
+          onChange: e => { if (e.target.files[0]) void saveImage(e.target.files[0], type); e.target.value = ""; },
+        })),
+        restore && button("恢复默认", () => void saveImage(null, type), "恢复默认"),
+        h("p", { role: "status" }, notice?.id === role.id && notice.type === type ? notice.text : hint)));
+  const dialogues = role.lines.chat;
+  return h("div", { className: "sv-widget", "data-source": source || "unknown" },
+    h("button", {
+      className: "sv-portrait",
+      type: "button", title: role.name + " · 轻点看额度，右键设置",
+      "aria-label": role.name + "，查看额度",
+      style: { left: x, top: y, width: visual.width, height: visual.height },
+      onPointerDown: pointerDown, onPointerMove: pointerMove,
+      onPointerUp: event => pointerEnd(event, true), onPointerCancel: event => pointerEnd(event, false),
+      onLostPointerCapture: event => pointerEnd(event, false),
+      onContextMenu: event => { event.preventDefault(); setNotice(null); setPanel("settings"); },
+      onClick: tap,
+    }, h("img", {
+      src: portrait, alt: "", draggable: false,
+      onLoad: event => {
+        const image = event.currentTarget;
+        try {
+          setPhotoBounds({ url: portrait, bounds: imageBounds(image, image.naturalWidth, image.naturalHeight) });
+        } catch {
+          setPhotoBounds({ url: portrait, bounds: wholeImage });
+        }
+      },
+      style: { left: visual.imageX, top: visual.imageY, width: visual.imageWidth, height: visual.imageHeight,
+        transform: prefs.mirror ? "scaleX(-1)" : undefined },
+    })),
+    panel === "voice" && h("section", { ref: panelBox, className: "sv-voice", style: { left, top, width } },
+      h("header", null, h("b", null, role.name + " · 悄悄话"), button("×", () => setPanel(""), "收起")),
+      h("p", null, dialogues[(line.current - 1) % dialogues.length])),
+    panel === "quota" && h("section", {
+      className: "sv-quota", style: { left, top, width, height: quotaHeight, backgroundImage: 'url("' + backdrop + '")' },
+      "aria-label": "尘白恒约额度卡",
+    },
+      h("header", null, h("b", null, source === "deepseek" ? "DeepSeek API 余额" : source === "codex" ? "Codex 订阅额度" : "额度与用量"),
+        h("div", { className: "sv-buttons" },
+          button("↻", () => { forceNext.current = true; setRecords(null); setUpdate(n => n + 1); }, "刷新读数"),
+          button("⚙", () => { setNotice(null); setPanel("settings"); }, "伴侣设置"),
+          button("×", () => setPanel(""), "收起"))),
+      h("div", { className: "sv-source", "aria-label": "读数来源" }, Object.entries(sources).map(([key, label]) =>
+        button(label, () => patch({ source: key }), label, { key, "aria-pressed": prefs.source === key }))),
+      h("div", { className: "sv-content", "aria-live": "polite" },
+        quotaReading(source, records?.source === source ? records.data : null)),
+      source === "deepseek" && h(PeakClock)),
+    panel === "settings" && h("div", { className: "sv-shade", onClick: event => { if (event.target === event.currentTarget) setPanel(""); } },
+      h("section", { className: "sv-settings", role: "dialog", "aria-modal": true, "aria-label": "恒约伴侣设置" },
+        h("header", null, h("h2", null, "恒约伴侣"), button("×", () => setPanel(""), "关闭设置")),
+        h("div", { className: "sv-preview" },
+          h("div", null, h("strong", null, role.name),
+            h("p", null, role.address ? "她对你的称呼 · " + role.address : "")),
+          h("img", { src: portrait, alt: role.name + "待机立绘" })),
+        h("div", { className: "sv-gallery", "aria-label": "切换恒约伴侣" }, crew.map(item =>
+          h("button", {
+            key: item.id, type: "button", "aria-pressed": role.id === item.id,
+            onClick: () => { line.current = 0; setNotice(null); patch({ role: item.id }); },
+          }, h("img", { src: art(item.id), alt: "", loading: "lazy" }), item.name))),
+        h("div", { className: "sv-setting-row" },
+          h("label", null, "立绘大小 ", h("input", { type: "range", min: 96, max: 220, value: prefs.size, onChange: e => patch({ size: Number(e.target.value) }) })),
+          h("label", null, h("input", { type: "checkbox", checked: prefs.mirror, onChange: e => patch({ mirror: e.target.checked }) }), " 水平翻转"),
+          h("label", null, h("input", { type: "checkbox", checked: prefs.tapSound, onChange: e => patch({ tapSound: e.target.checked }) }), " 点击音效")),
+        imageSettings("background", "额度背景", "image/png,image/jpeg,image/webp", backdrop,
+          backdrop !== defaultArt, "PNG、JPEG 或 WebP，按原比例显示。"),
+        imageSettings("portrait", "待机立绘", "image/png,image/webp", portrait, !!customPortrait,
+          "透明 PNG 或 WebP，自动按可见范围贴边。"))));
+}
+const name = "snowbreak-vow";
+const inject = ["slots", "connection"];
+function apply(ctx) {
+  ctx.effect(() => {
+    const stylesheet = document.createElement("style");
+    stylesheet.textContent = STYLE;
+    document.head.append(stylesheet);
+    return () => stylesheet.remove();
+  }, "snowbreak-vow: styles");
+  ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+    name: "shell.overlay", id: "snowbreak-vow", order: 50,
+    inject: () => ({ rpc: ctx.get("connection").rpc }),
+  }, Widget));
+}
+module.exports = { name, inject, apply };
