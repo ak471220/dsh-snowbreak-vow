@@ -6,7 +6,7 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 
 ## 安装
 
-在 DSH 的「插件」页面选择「添加插件」，输入 `dsh-snowbreak-vow`，也可选取同名的本地 `.tgz` 安装包。安装后启用插件。已在 DSH 0.2.2-rc.5 的桌面端和 Web 端验证。
+在 DSH 的「插件」页面选择「添加插件」，粘贴 [GitHub 最新版安装地址](https://github.com/ak471220/dsh-snowbreak-vow/releases/latest/download/dsh-snowbreak-vow.tgz)。也可以从 [发行页](https://github.com/ak471220/dsh-snowbreak-vow/releases/latest) 下载 `.tgz` 后选择本地文件。安装后启用插件。已在 DSH 0.2.2-rc.5 的桌面端和 Web 端验证。
 
 ## 使用
 
@@ -20,6 +20,6 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 
 ## 开发
 
-需要 Node.js 24 或更新版本。执行 `npm run build` 生成 `lib/`，再执行 `npm run verify` 检查 npm 打包清单和图片元数据。正式发版使用与 `package.json` 版本一致的 Git 标签。
+需要 Node.js 24 或更新版本。执行 `npm run build` 生成 `lib/`，再执行 `npm run verify` 检查安装包清单和图片元数据。推送与 `package.json` 版本一致的 `vX.Y.Z` 标签后，GitHub Actions 会构建并在该版本的发行页上传 `dsh-snowbreak-vow.tgz`。
 
 《尘白禁区》同人项目，角色及相关游戏元素归各自权利方所有。
