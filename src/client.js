@@ -2,7 +2,7 @@ const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = requi
 const api = "/api/snowbreak-vow/";
 const registry = "dsh-snowbreak-vow";
 const storage = registry + ":preferences";
-const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true, customDialogue: {}, rotateRole: false, rotateBackdrop: false, roleSeconds: 600, slideSeconds: 30 };
+const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true, customDialogue: {}, customAddresses: {}, rotateRole: false, rotateBackdrop: false, roleSeconds: 600, slideSeconds: 30 };
 const alertDefaults = { warnLow: true, warnBack: true, warnOffpeak: true, low: 20, lowCNY: 5, lowUSD: 1 };
 const sources = { auto: "自动", deepseek: "DeepSeek", codex: "Codex" };
 const cap = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -89,6 +89,9 @@ function getPreferences() {
       size: Number.isFinite(raw.size) ? cap(raw.size, 96, 220) : defaults.size,
       mirror: raw.mirror === true,
       tapSound: raw.tapSound !== false,
+      customAddresses: Object.fromEntries(Object.entries(raw.customAddresses || {}).filter(
+        ([id,v]) => /^[\w-]+$/.test(id) && typeof v === "string" && v.trim() && v.length <= 20
+      )),
       customDialogue: Object.fromEntries(Object.entries(raw.customDialogue || {}).filter(
         ([id, value]) => /^[\w-]+$/.test(id) && typeof value === "string" && value.length <= 4000 && value.trim()
       )),
@@ -536,9 +539,12 @@ function Widget({ rpc }) {
         })),
         restore && button("恢复默认", () => void saveImage(null, type), "恢复默认"),
         h("p", { role: "status" }, notice?.id === role.id && notice.type === type ? notice.text : hint)));
+  const override = prefs.customAddresses[role.id] || "";
+  const address = override || role.address;
+  const addressed = text => override && role.address ? text.replaceAll(role.address, () => override) : text;
   const customText = prefs.customDialogue[role.id] || "";
   const lines = customText.split("\n").map(line => line.trim()).filter(Boolean);
-  const dialogues = lines.length ? lines : role.lines.chat;
+  const dialogues = lines.length ? lines.map(text => text.replaceAll("{称呼}", () => address)) : role.lines.chat.map(addressed);
   return h("div", { className: "sv-widget", "data-source": source || "unknown" },
     h("button", {
       className: "sv-portrait",
@@ -565,7 +571,7 @@ function Widget({ rpc }) {
     })),
     panel === "alert" && activeAlert && h("section", { ref: panelBox, className: "sv-voice", role: "status", style: { left, top, width } },
       h("header", null, h("b", null, role.name + " · 提醒"), button("×", () => setPanel(""), "收起")),
-      h("p", null, role.lines[activeAlert.kind]?.[0]), h("small", null, activeAlert.text)),
+      h("p", null, addressed(role.lines[activeAlert.kind]?.[0] || "")), h("small", null, activeAlert.text)),
     panel === "voice" && h("section", { ref: panelBox, className: "sv-voice", style: { left, top, width } },
       h("header", null, h("b", null, role.name + " · 悄悄话"), button("×", () => setPanel(""), "收起")),
       h("p", null, dialogues[(line.current - 1) % dialogues.length])),
@@ -586,7 +592,7 @@ function Widget({ rpc }) {
         h("header", null, h("h2", null, "恒约伴侣"), button("×", () => setPanel(""), "关闭设置")),
         h("div", { className: "sv-preview" },
           h("div", null, h("strong", null, role.name),
-            h("p", null, role.address ? "她对你的称呼 · " + role.address : "")),
+            h("p", null, address ? "她对你的称呼 · " + address : "")),
           h("img", { src: portrait, alt: role.name + "待机立绘" })),
         h("div", { className: "sv-gallery", "aria-label": "切换恒约伴侣" }, crew.map(item =>
           h("button", {
@@ -612,6 +618,21 @@ function Widget({ rpc }) {
                 else e.target.value = prefs[key];
               } }))),
           h("p", null, "运行时跟随当前额度来源，低于或等于阈值时提醒。低峰提醒按北京时间。")),
+        h("form", { key: "address-" + role.id, className: "sv-dialogue-editor", onSubmit: e => {
+          e.preventDefault();
+          const value = e.currentTarget.elements.address.value.trim();
+          const customAddresses = { ...prefs.customAddresses };
+          if (value) customAddresses[role.id] = value;
+          else delete customAddresses[role.id];
+          try {
+            localStorage.setItem(storage, JSON.stringify({ ...prefs, customAddresses }));
+            patch({ customAddresses });
+            setNotice({ id: role.id, type: "address", text: value ? "称呼已保存" : "已恢复默认称呼" });
+          } catch { setNotice({ id: role.id, type: "address", text: "保存失败，请检查本地存储空间" }); }
+        } }, h("label", null, "自定义称呼", h("input", { name: "address", maxLength: 20,
+          defaultValue: override, placeholder: role.address })),
+          h("button", { type: "submit" }, "保存称呼"), h("p", null, "留空并保存即可恢复默认称呼。"),
+          notice?.id === role.id && notice.type === "address" && h("span", { role: "status" }, notice.text)),
         h("form", { key: role.id, className: "sv-dialogue-editor", onSubmit: e => {
           e.preventDefault();
           const text = e.currentTarget.elements.dialogue.value.trim();
@@ -626,7 +647,7 @@ function Widget({ rpc }) {
           } catch { setNotice({ id: role.id, type: "dialogue", text: "保存失败，请检查本地存储空间" }); }
         } }, h("label", null, role.name + " · 自定义悄悄话",
           h("textarea", { name: "dialogue", rows: 3, maxLength: 4000, defaultValue: customText,
-            placeholder: "每行一句，按顺序播放。清空并保存可恢复默认台词。" })),
+            placeholder: "每行一句。可写 {称呼} 引用当前称呼。清空并保存可恢复默认台词。" })),
           h("button", { type: "submit" }, "保存台词"),
           notice?.id === role.id && notice.type === "dialogue" && h("span", { role: "status" }, notice.text)),
         h("fieldset", { className: "sv-rotation" }, h("legend", null, "伴侣与背景轮换"),
