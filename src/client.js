@@ -51,6 +51,75 @@ function portraitFrame(bounds, size, mirror) {
   };
 }
 
+function useScreenRatio() {
+  const [ratio, setRatio] = useState(() => window.devicePixelRatio || 1);
+  useEffect(() => {
+    const query = matchMedia("(resolution: " + ratio + "dppx)");
+    const update = () => setRatio(window.devicePixelRatio || 1);
+    query.addEventListener("change", update);
+    update();
+    return () => query.removeEventListener("change", update);
+  }, [ratio]);
+  return ratio;
+}
+
+// Restore a little local contrast lost in minification, keeping transparent outlines intact.
+function sharpenPortrait(ctx, width, height) {
+  const frame = ctx.getImageData(0, 0, width, height);
+  const pixels = frame.data;
+  const source = pixels.slice();
+  const stride = width * 4;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * stride + x * 4;
+      const alpha = i + 3;
+      if (Math.min(source[alpha], source[alpha - 4], source[alpha + 4],
+        source[alpha - stride], source[alpha + stride]) < 245) continue;
+      for (let c = i; c < i + 3; c++) {
+        const average = (source[c - 4] + source[c + 4] + source[c - stride] + source[c + stride]) / 4;
+        pixels[c] = source[c] + cap((source[c] - average) * 0.55, -12, 12);
+      }
+    }
+  }
+  ctx.putImageData(frame, 0, 0);
+}
+
+function PortraitBitmap({ imageRef, bounds, width, height, mirror }) {
+  const canvasRef = useRef(null);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const image = imageRef.current;
+    if (!image || !bounds) return;
+    let current = true;
+    async function paint() {
+      const x = Math.round(bounds.left * image.naturalWidth);
+      const y = Math.round(bounds.top * image.naturalHeight);
+      const w = Math.max(1, Math.round(bounds.right * image.naturalWidth) - x);
+      const h = Math.max(1, Math.round(bounds.bottom * image.naturalHeight) - y);
+      const bitmap = await createImageBitmap(image, x, y, w, h, {
+        resizeWidth: Math.min(w, width * 3), resizeHeight: Math.min(h, height * 3), resizeQuality: "high",
+      });
+      try {
+        if (!current) return;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.clearRect(0, 0, width, height);
+        // Resolve fine hair and eyelash edges at the final display size.
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        if (width < w && height < h) sharpenPortrait(ctx, width, height);
+        canvas.dataset.ready = "true";
+      } finally {
+        bitmap.close();
+      }
+    }
+    // The original image is visible while rendering and on unsupported browsers.
+    paint().catch(() => {});
+    return () => { current = false; delete canvas.dataset.ready; };
+  }, [imageRef, bounds, width, height]);
+  return h("canvas", { ref: canvasRef, width, height, "aria-hidden": true,
+    style: { transform: mirror ? "scaleX(-1)" : undefined } });
+}
+
 function PeakClock() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -268,6 +337,8 @@ function Widget({ rpc }) {
   const [float, setFloat] = useState(null);
   const [backgroundRevision, setBackgroundRevision] = useState(0);
   const [portraitRevision, setPortraitRevision] = useState(0);
+  const portraitRef = useRef(null);
+  const ratio = useScreenRatio();
   const [photoBounds, setPhotoBounds] = useState(null);
   const [panelHeight, setPanelHeight] = useState(0);
   const [update, setUpdate] = useState(0);
@@ -334,7 +405,10 @@ function Widget({ rpc }) {
     }
   }
   const size = Math.min(prefs.size, Math.max(1, Math.min(...wall)));
-  const visual = portraitFrame((photoBounds?.url === portrait && photoBounds?.bounds) || wholeImage, size, prefs.mirror);
+  const bounds = photoBounds?.url === portrait ? photoBounds?.bounds : null;
+  const visual = portraitFrame(bounds || wholeImage, size, prefs.mirror);
+  const pixelWidth = Math.max(1, Math.round(visual.width * ratio));
+  const pixelHeight = Math.max(1, Math.round(visual.height * ratio));
   const span = [Math.max(0, wall[0] - visual.width), Math.max(0, wall[1] - visual.height)];
   const x = float ? cap(float[0], 0, span[0]) : prefs.x * span[0];
   const y = float ? cap(float[1], 0, span[1]) : prefs.y * span[1];
@@ -567,14 +641,16 @@ function Widget({ rpc }) {
       className: "sv-portrait",
       type: "button", title: role.name + " · 轻点看额度，右键设置",
       "aria-label": role.name + "，查看额度",
-      style: { left: x, top: y, width: visual.width, height: visual.height },
+      style: { left: Math.round(x * ratio) / ratio, top: Math.round(y * ratio) / ratio,
+        width: pixelWidth / ratio, height: pixelHeight / ratio },
       onPointerDown: pointerDown, onPointerMove: pointerMove,
       onPointerUp: event => pointerEnd(event, true), onPointerCancel: event => pointerEnd(event, false),
       onLostPointerCapture: event => pointerEnd(event, false),
       onContextMenu: event => { event.preventDefault(); setNotice(null); setPanel("settings"); },
       onClick: tap,
-    }, h("img", {
-      src: portrait, alt: "", draggable: false,
+    }, h(PortraitBitmap, { imageRef: portraitRef, bounds, width: pixelWidth, height: pixelHeight, mirror: prefs.mirror }),
+    h("img", {
+      ref: portraitRef, src: portrait, alt: "", draggable: false,
       onLoad: event => {
         const image = event.currentTarget;
         try {
