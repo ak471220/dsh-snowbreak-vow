@@ -126,8 +126,8 @@
   overflow: auto;
   color: var(--sv-ink);
   background: linear-gradient(135deg, #fbfcf9, #e4eff5);
-  border-color: #a4b7c1;
-  border-top: 2px solid #b39159;
+  border: 1px solid #a4b7c1;
+  box-shadow: none;
 }
 .sv-voice p { padding-top: 6px; }
 .sv-shade {

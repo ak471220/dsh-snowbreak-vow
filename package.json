@@ -1,6 +1,6 @@
 {
   "name": "dsh-snowbreak-vow",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "type": "module",
   "description": "尘白恒约 · 22 位恒约伴侣与双数据源额度卡",
   "main": "./lib/host.js",
