@@ -213,8 +213,10 @@ function quotaReading(source, data) {
     const spend = spendReading(data);
     return h("div", { className: "sv-read" },
       data.status === "ready"
-        ? h("div", { className: "sv-balances" }, data.balances.map(({ currency, amount }) =>
-          h("div", { className: "sv-money", key: currency }, h("strong", null, amount), h("small", null, currency))))
+        ? h("div", { className: "sv-balances" }, data.balances.map(({ currency, amount, change }) =>
+          h("div", { className: "sv-money", key: currency }, h("strong", null, amount), h("small", null, currency),
+            change && h("small", { className: "sv-change", title: "与上次官方余额读数之差，包含整个账户的变化" },
+              "较上次 " + change))))
         : h("p", { className: "sv-message" }, ({
           "no-key": "请先在 DSH 模型设置中配置 DeepSeek 官方 API Key。",
           auth: "DeepSeek API 凭据需更新。",
@@ -442,7 +444,9 @@ function Widget({ rpc }) {
     };
     void read(forceNext.current);
     forceNext.current = false;
-    const timer = setInterval(read, 60000);
+    const timer = readingQuota && source === "deepseek"
+      ? setInterval(() => read(true), 10000)
+      : setInterval(read, 60000);
     return () => { controller.abort(); clearInterval(timer); };
   }, [readingQuota, source, update, rpc, watching, prefs.warnLow, prefs.warnBack, prefs.low, prefs.lowCNY, prefs.lowUSD]);
   useEffect(() => {
@@ -589,7 +593,7 @@ function Widget({ rpc }) {
       h("header", null, h("b", null, role.name + " · 悄悄话"), button("×", () => setPanel(""), "收起")),
       h("p", null, dialogues[(line.current - 1) % dialogues.length])),
     panel === "quota" && h("section", {
-      ref: panelBox, className: "sv-quota", style: { left, top, width, height: quotaHeight, backgroundImage: 'linear-gradient(95deg, rgba(18,29,46,.92), rgba(22,34,51,.62) 48%, rgba(18,29,46,.08) 86%), url("' + backdrop + '")'  },
+      ref: panelBox, className: "sv-quota", style: { left, top, width, height: quotaHeight, backgroundImage: 'url("' + backdrop + '")' },
       "aria-label": "尘白恒约额度卡",
     },
       h("header", null, h("b", null, source === "deepseek" ? "DeepSeek API 余额" : source === "codex" ? "Codex 订阅额度" : "额度与用量"),

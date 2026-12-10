@@ -34,3 +34,5 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 在「恒约伴侣」选择角色，可单独设置她对你的称呼，留空并保存恢复默认。自定义悄悄话可使用 {称呼}。卡罗琳、陶、米拉、萨菲尔、恒沙默认称呼「分析员」，优格默认称呼「分析员哥哥」。
 
 额度卡的「今日预估」仅统计当前 DSH 服务从插件启用起记录的 DeepSeek 官方模型回复。根据回复完成时间、模型、缓存与输入输出量，按 2026-12-10 核对的[人民币价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)和[美元价格](https://api-docs.deepseek.com/quick_start/pricing/)估算，以官方账单为准。旧版只记录 Token 总数；缺少明细或单价时显示「待计价」或「部分预估」。
+
+展开 DeepSeek 卡片期间约每 10 秒查询官方余额。两次成功读数之间出现变化时，同币种旁显示带符号的「较上次」净变化，包含同一账户其他应用、充值等影响。切换凭据或重启后重新建立比较基准。

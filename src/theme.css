@@ -52,15 +52,15 @@
   display: flex;
   flex-direction: column;
   color: #fff;
-  background-color: #18273a;
-  background-size: 100% 100%, contain;
+  background-color: transparent;
+  background-size: contain;
   background-repeat: no-repeat;
   background-position: center;
   border: 1px solid #72899b;
   border-radius: 9px;
   box-shadow: 0 3px 10px #17283929;
   font-family: "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
-  text-shadow: 0 1px 2px #132035;
+  text-shadow: 0 1px 2px #192a3be6, 0 0 1px #192a3b;
 }
 .sv-widget header, .sv-buttons, .sv-source, .sv-setting-row {
   display: flex;
@@ -84,31 +84,34 @@
 .sv-quota .sv-buttons { gap: 3px; }
 .sv-widget .sv-quota .sv-buttons button {
   display: grid; place-items: center; min-width: 23px; height: 23px; padding: 0;
-  color: #fff; font: 600 14px/1 "Segoe UI Symbol", sans-serif;
-  background: #192b40da; border: 1px solid #e3edf48a; border-radius: 5px;
+  font: 600 14px/1 "Segoe UI Symbol", sans-serif;
+  background: #f9fcfff0; color: #293d51; text-shadow: none; border: 1px solid #64798966; border-radius: 5px;
 }
-.sv-quota header b { color: #fff; font-size: 13px; letter-spacing: .02em; }
+.sv-quota header b, .sv-money, .sv-daily, .sv-peak, .sv-quota .sv-message, .sv-quota .sv-window {
+  color: #23394b; text-shadow: none; background: #fbfdfff0; border-radius: 4px;
+}
+.sv-quota header b { padding: 2px 5px; font-size: 13px; letter-spacing: .02em; }
 .sv-daily {
   display: flex; width: fit-content; max-width: 100%; align-items: baseline; gap: 6px;
-  margin-top: 4px; padding: 2px 7px; background: #15273bd9; border-radius: 4px;
+  margin-top: 4px; padding: 2px 7px; border-radius: 4px;
 }
-.sv-daily span { font-size: 12px; color: #e1ebf2; }
-.sv-daily strong { color: #ffe4a9; font: 650 15px/1.4 "Segoe UI",sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sv-daily span { font-size: 12px; color: #39516a; }
+.sv-daily strong { color: #765020; font: 650 15px/1.4 "Segoe UI",sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .sv-quota .sv-content {
   overflow: auto;
   margin-top: auto;
   padding-top: 3px;
   scrollbar-width: thin;
 }
-.sv-message { padding: 4px 0; font-weight: 650; }
+.sv-message { width: fit-content; padding: 3px 5px; font-weight: 650; }
 .sv-balances { display: flex; gap: 10px; flex-wrap: wrap; }
-.sv-money { display: flex; gap: 4px; align-items: baseline; }
-.sv-money strong { color: #fff3d3; font: 650 30px/1.05 Bahnschrift, "Segoe UI", sans-serif; }
+.sv-money { flex-wrap: wrap; padding: 1px 5px; display: flex; gap: 4px; align-items: baseline; }
+.sv-money strong { color: #213d52; font: 650 30px/1.05 Bahnschrift, "Segoe UI", sans-serif; }
 .sv-balances:has(.sv-money + .sv-money) .sv-money strong { font-size: 23px; }
 .sv-money small, .sv-reset { font-size: 11px; }
 .sv-peak {
-  --sv-period-color: #bce8ec;
-  align-self: stretch;
+  --sv-period-color: #246558;
+  align-self: flex-start;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -116,7 +119,7 @@
   max-width: 100%;
   margin-top: 4px;
   padding: 2px 11px 2px 8px;
-  background: linear-gradient(90deg, #17283bee, #203649c4);
+  background: #f6fbf9ed;
   color: var(--sv-period-color);
   border-block: 1px solid #a6cbd781;
   border-radius: 3px;
@@ -124,7 +127,7 @@
   line-height: 1.3;
   white-space: nowrap;
 }
-.sv-peak[data-period="peak"] { --sv-period-color: #ffdfa0; }
+.sv-peak[data-period="peak"] { --sv-period-color: #805114; }
 .sv-peak i {
   box-sizing: border-box;
   width: 7px;
@@ -133,11 +136,11 @@
   border: 1px solid var(--sv-period-color);
 }
 .sv-peak span { margin-left: auto; opacity: .96; }
-.sv-peak time { margin-inline-start: 5px; color: #fff; font-variant-numeric: tabular-nums; }
+.sv-peak time { margin-inline-start: 5px; color: #294555; font-variant-numeric: tabular-nums; }
 .sv-limits { display: flex; gap: 9px; }
-.sv-window { flex: 1; min-width: 0; }
+.sv-window { padding: 3px 5px; flex: 1; min-width: 0; }
 .sv-pair { display: flex; justify-content: space-between; gap: 4px; align-items: baseline; }
-.sv-pair strong { color: #fff0c7; font: 700 23px/1.1 Bahnschrift, "Segoe UI", sans-serif; }
+.sv-pair strong { color: #263f54; font: 700 23px/1.1 Bahnschrift, "Segoe UI", sans-serif; }
 .sv-meter { height: 4px; margin: 4px 0; border: 1px solid #f1edff67; background: #131b3f5a; }
 .sv-meter i { display: block; height: 100%; background: var(--sv-gold); }
 .sv-voice {

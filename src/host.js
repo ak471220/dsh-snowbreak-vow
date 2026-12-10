@@ -1,4 +1,5 @@
 import { createReadStream, readFileSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -63,7 +64,36 @@ export function dayTotals(saved, day) {
   };
 }
 
-export async function fetchBalance(credentials, request = fetch) {
+// The API supplies decimal strings. Compare in decimal units even for sub-cent changes.
+function balanceChange(before, after) {
+  const places = Math.max(before.split(".")[1]?.length || 0, after.split(".")[1]?.length || 0);
+  const units = text => {
+    const [whole, fraction = ""] = text.split(".");
+    return BigInt(whole + fraction.padEnd(places, "0"));
+  };
+  const delta = units(after) - units(before);
+  if (!delta) return "";
+  const digits = (delta < 0n ? -delta : delta).toString().padStart(places + 1, "0");
+  return (delta < 0n ? "−" : "+") + (places ? digits.slice(0,-places) + "." + digits.slice(-places) : digits);
+}
+
+export function balanceTracker() {
+  let lastKey;
+  let previous = new Map();
+  return (key, balances) => {
+    const tag = createHash("sha256").update(key).digest("hex");
+    if (tag !== lastKey) previous.clear();
+    const rows = balances.map(row => {
+      const before = previous.get(row.currency);
+      const change = before === undefined ? "" : balanceChange(before, row.amount);
+      return change ? { ...row, change } : row;
+    });
+    previous = new Map(balances.map(row => [row.currency, row.amount]));
+    lastKey = tag;
+    return rows;
+  };
+}
+export async function fetchBalance(credentials, request = fetch, track = (_, balances) => balances) {
   try {
     const credential = await credentials.resolve("DEEPSEEK_API_KEY");
     if (typeof credential?.value !== "string" || !credential.value) return { status: "no-key" };
@@ -80,7 +110,7 @@ export async function fetchBalance(credentials, request = fetch) {
       return ["CNY", "USD"].includes(line?.currency) && /^[-+]?\d+(?:\.\d+)?$/.test(amount)
         ? [{ currency: line.currency, amount }] : [];
     });
-    return balances.length ? { status: "ready", balances, at: Date.now() } : { status: "unavailable" };
+    return balances.length ? { status: "ready", balances: track(credential.value, balances), at: Date.now() } : { status: "unavailable" };
   } catch {
     return { status: "unavailable" };
   }
@@ -114,6 +144,7 @@ export function apply(ctx) {
 
   ctx.inject(["connection", "credentials"], scope => scope.effect(() => {
     const { connection, credentials } = scope;
+    const track = balanceTracker();
     let reading;
     let cached;
     let until = 0;
@@ -122,7 +153,7 @@ export function apply(ctx) {
       const now = Date.now();
       if (!reading && (now >= until || (force && now - refreshedAt >= 8000))) {
         refreshedAt = now;
-        reading = fetchBalance(credentials).then(result => {
+        reading = fetchBalance(credentials, fetch, track).then(result => {
           cached = result;
           until = Date.now() + (result.status === "ready" ? 45_000 : 8000);
           return result;
