@@ -219,10 +219,9 @@ function quotaReading(source, data) {
           "no-key": "请先在 DSH 模型设置中配置 DeepSeek 官方 API Key。",
           auth: "DeepSeek API 凭据需更新。",
         })[data.status] || "DeepSeek 余额暂不可用。"),
-      Number.isFinite(data.today) && h("div", { className: "sv-daily" },
-        h("div", null, h("span", null, "今日用量"), h("strong", null, data.today.toLocaleString("zh-CN") + " Token")),
-        h("div", { title: "按本机 DSH 记录的模型、缓存及峰谷单价估算。缺少明细的用量未计价。" },
-          h("span", null, spend.label), h("strong", null, spend.value)))
+      Number.isFinite(data.today) && h("div", { className: "sv-daily",
+        title: "按本机 DSH 记录的模型、缓存及峰谷单价估算。缺少明细的用量未计价。" },
+        h("span", null, spend.label), h("strong", null, spend.value))
     );
   }
   if (data.status !== "ready") {

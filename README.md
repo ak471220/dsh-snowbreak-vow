@@ -13,7 +13,7 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 - 单击人物打开额度卡，再点一次查看悄悄话。拖动人物可在窗口内挪动，松手时靠近边缘会按立绘可见范围吸附。悄悄话按文字高度贴近人物。
 - 额度卡和悄悄话在 15 秒无操作后收起，操作卡片会重新计时。伴侣设置可持续打开。
 - 在伴侣设置的「额度来源」中，「自动」按当前会话的模型提供方切换读数，也可以手动选 DeepSeek 或 Codex。
-- DeepSeek 使用 DSH 配置的官方 API 凭据查询余额。今日 Token 自插件启用起记录，由 DeepSeek 官方 API 提供方的用量事件统计。额度卡按北京时间显示高峰或低峰，以及下一时段倒计时。随包内置 2026、2027 年假期表。 [DeepSeek API 计费时段](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+- DeepSeek 使用 DSH 配置的官方 API 凭据查询余额。卡片仅显示余额、今日预估费用及峰谷时段。计费用量自插件启用起记录，由 DeepSeek 官方 API 提供方的用量事件统计。额度卡按北京时间显示高峰或低峰，以及下一时段倒计时。随包内置 2026、2027 年假期表。 [DeepSeek API 计费时段](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
 - Codex 由 DSH 的 `dsh-codex-subscription` 提供读数，需要先启用该插件并登录 Codex。
 - 右键人物打开恒约伴侣设置。可以切换角色、调节大小和镜像、关闭点击声。每个角色可独立选择额度背景和透明 PNG 或 WebP 待机立绘。
 
