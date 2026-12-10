@@ -23,3 +23,5 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 需要 Node.js 24 或更新版本。执行 `npm run build` 生成 `lib/`，再执行 `npm run verify` 检查安装包清单和图片元数据。推送与 `package.json` 版本一致的 `vX.Y.Z` 标签后，GitHub Actions 会构建并在该版本的发行页上传 `dsh-snowbreak-vow.tgz`。
 
 《尘白禁区》同人项目，角色及相关游戏元素归各自权利方所有。
+
+在恒约伴侣设置中选择角色，填写「自定义悄悄话」并保存。每行一句，按顺序显示。清空并保存可恢复这位角色的默认台词。台词保存在本机。

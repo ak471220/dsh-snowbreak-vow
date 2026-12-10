@@ -2,7 +2,7 @@ const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = requi
 const api = "/api/snowbreak-vow/";
 const registry = "dsh-snowbreak-vow";
 const storage = registry + ":preferences";
-const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true };
+const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true, customDialogue: {} };
 const sources = { auto: "自动", deepseek: "DeepSeek", codex: "Codex" };
 const cap = (n, min, max) => Math.max(min, Math.min(max, n));
 const art = id => api + "art/" + id + ".png";
@@ -114,6 +114,9 @@ function getPreferences() {
       size: Number.isFinite(raw.size) ? cap(raw.size, 96, 220) : defaults.size,
       mirror: raw.mirror === true,
       tapSound: raw.tapSound !== false,
+      customDialogue: Object.fromEntries(Object.entries(raw.customDialogue || {}).filter(
+        ([id, value]) => /^[\w-]+$/.test(id) && typeof value === "string" && value.length <= 4000 && value.trim()
+      )),
     };
   } catch { return { ...defaults }; }
 }
@@ -433,7 +436,9 @@ function Widget({ rpc }) {
         })),
         restore && button("恢复默认", () => void saveImage(null, type), "恢复默认"),
         h("p", { role: "status" }, notice?.id === role.id && notice.type === type ? notice.text : hint)));
-  const dialogues = role.lines.chat;
+  const customText = prefs.customDialogue[role.id] || "";
+  const lines = customText.split("\n").map(line => line.trim()).filter(Boolean);
+  const dialogues = lines.length ? lines : role.lines.chat;
   return h("div", { className: "sv-widget", "data-source": source || "unknown" },
     h("button", {
       className: "sv-portrait",
@@ -491,6 +496,23 @@ function Widget({ rpc }) {
           h("label", null, "立绘大小 ", h("input", { type: "range", min: 96, max: 220, value: prefs.size, onChange: e => patch({ size: Number(e.target.value) }) })),
           h("label", null, h("input", { type: "checkbox", checked: prefs.mirror, onChange: e => patch({ mirror: e.target.checked }) }), " 水平翻转"),
           h("label", null, h("input", { type: "checkbox", checked: prefs.tapSound, onChange: e => patch({ tapSound: e.target.checked }) }), " 点击音效")),
+        h("form", { key: role.id, className: "sv-dialogue-editor", onSubmit: e => {
+          e.preventDefault();
+          const text = e.currentTarget.elements.dialogue.value.trim();
+          const customDialogue = { ...prefs.customDialogue };
+          if (text) customDialogue[role.id] = text;
+          else delete customDialogue[role.id];
+          try {
+            localStorage.setItem(storage, JSON.stringify({ ...prefs, customDialogue }));
+            patch({ customDialogue });
+            line.current = 0;
+            setNotice({ id: role.id, type: "dialogue", text: text ? "台词已保存" : "已恢复默认台词" });
+          } catch { setNotice({ id: role.id, type: "dialogue", text: "保存失败，请检查本地存储空间" }); }
+        } }, h("label", null, role.name + " · 自定义悄悄话",
+          h("textarea", { name: "dialogue", rows: 3, maxLength: 4000, defaultValue: customText,
+            placeholder: "每行一句，按顺序播放。清空并保存可恢复默认台词。" })),
+          h("button", { type: "submit" }, "保存台词"),
+          notice?.id === role.id && notice.type === "dialogue" && h("span", { role: "status" }, notice.text)),
         imageSettings("background", "额度背景", "image/png,image/jpeg,image/webp", backdrop,
           backdrop !== defaultArt, "PNG、JPEG 或 WebP，按原比例显示。"),
         imageSettings("portrait", "待机立绘", "image/png,image/webp", portrait, !!customPortrait,

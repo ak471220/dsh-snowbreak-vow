@@ -205,3 +205,6 @@
 .sv-upload { position: relative; display: inline-block; cursor: pointer; margin-right: 6px; }
 .sv-upload input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .sv-upload:focus-within { outline: 2px solid #d9a65e; outline-offset: 2px; }
+
+.sv-dialogue-editor{margin:12px 0}.sv-dialogue-editor textarea{display:block;box-sizing:border-box;width:100%;margin:6px 0;padding:8px;font:inherit;resize:vertical}.sv-dialogue-editor span{margin-left:8px}
+.sv-voice p{overflow-wrap:anywhere;max-height:32vh;overflow:auto}
