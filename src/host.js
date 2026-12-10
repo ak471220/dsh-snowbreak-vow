@@ -3,6 +3,8 @@ import { Readable } from "node:stream";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { pricingPeriod } from "./pricing-period.js";
+
 export const name = "snowbreak-vow";
 const root = new URL("../assets/", import.meta.url);
 const catalogFile = new URL("crew.json", root);
@@ -11,15 +13,54 @@ const api = "/api/snowbreak-vow";
 const headers = { "cache-control": "no-store" };
 const sourceId = "deepseek-official";
 const number = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
-function localDay() {
-  const now = new Date();
+function localDay(at = Date.now()) {
+  const now = new Date(at);
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, "0")).join("-");
 }
 
-export function collectDeepSeekTokens(event) {
+// Official off-peak prices per million tokens, in [uncached input, cache hit, output] order.
+// https://api-docs.deepseek.com/quick_start/pricing/ (2026-12-10)
+const rates = {
+  flash: { CNY: [1, 0.02, 4], USD: [0.15, 0.003, 0.6] },
+  pro: { CNY: [4.5, 0.15, 13.5], USD: [0.66, 0.022, 1.98] },
+};
+const modelRates = new Map([
+  ...["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4.1-flash-1017"].map(id => [id, rates.flash]),
+  ...["deepseek-v4-pro", "deepseek-v4-pro-0813"].map(id => [id, rates.pro]),
+]);
+
+export function meteredUsage(event, at = event?.time ?? Date.now()) {
   const data = event?.data;
-  if (event?.type !== "assistant/message" || data?.message?.source?.provider !== sourceId || !data.usage) return 0;
-  return number(data.usage.inputTokens) + number(data.usage.cacheReadTokens) + number(data.usage.outputTokens);
+  if (event?.type !== "assistant/message" || data?.message?.source?.provider !== sourceId) return null;
+  const usage = data.usage ?? data.stream?.findLast(record => record.type === "chunk" && record.chunk?.type === "usage")?.chunk.usage;
+  if (!usage) return null;
+  const { inputTokens, outputTokens, cacheReadTokens = 0, cacheWriteTokens = 0 } = usage;
+  const buckets = [inputTokens, cacheReadTokens, outputTokens, cacheWriteTokens];
+  const valid = buckets.every(n => Number.isSafeInteger(n) && n >= 0);
+  const sum = valid ? buckets.reduce((a,b) => a+b, 0) : 0;
+  const tokens = Number.isSafeInteger(usage.totalTokens) && usage.totalTokens >= sum ? usage.totalTokens : sum;
+  if (!tokens) return null;
+  const prices = modelRates.get(String(data.message.source.model).toLowerCase());
+  const period = pricingPeriod(at);
+  if (!valid || tokens !== sum || cacheWriteTokens || !prices || !period) return { tokens };
+  const cost = {};
+  for (const [currency, [input, hit, output]] of Object.entries(prices)) {
+    cost[currency] = (inputTokens * input + cacheReadTokens * hit + outputTokens * output) * (period.hot ? 2 : 1) / 1e6;
+  }
+  return { tokens, cost };
+}
+
+export function collectDeepSeekTokens(event) {
+  return meteredUsage(event)?.tokens ?? 0;
+}
+
+export function dayTotals(saved, day) {
+  const same = saved?.day === day;
+  return {
+    day, tokens: same ? number(saved.tokens) : 0,
+    pricedTokens: same ? number(saved.pricedTokens) : 0,
+    cost: { CNY: same ? number(saved.cost?.CNY) : 0, USD: same ? number(saved.cost?.USD) : 0 },
+  };
 }
 
 export async function fetchBalance(credentials, request = fetch) {
@@ -50,11 +91,18 @@ export function apply(ctx) {
   let totals;
   try { totals = JSON.parse(readFileSync(journal, "utf8")); }
   catch { totals = null; }
-  const today = () => totals?.day === localDay() ? number(totals.tokens) : 0;
   ctx.on("session/event", (_session, event) => {
-    const tokens = collectDeepSeekTokens(event);
-    if (!tokens) return;
-    totals = { day: localDay(), tokens: today() + tokens };
+    const at = event?.time ?? Date.now();
+    const day = localDay(at);
+    if (day !== localDay()) return;
+    const usage = meteredUsage(event, at);
+    if (!usage) return;
+    totals = dayTotals(totals, day);
+    totals.tokens += usage.tokens;
+    if (usage.cost) {
+      totals.pricedTokens += usage.tokens;
+      for (const currency of ["CNY", "USD"]) totals.cost[currency] += usage.cost[currency];
+    }
     try {
       mkdirSync(local, { recursive: true });
       writeFileSync(journal + ".tmp", JSON.stringify(totals), { mode: 0o600 });
@@ -62,7 +110,7 @@ export function apply(ctx) {
     } catch {
       // This session's live counter is still available if the disk is read-only.
     }
-  });
+  }, { global: true });
 
   ctx.inject(["connection", "credentials"], scope => scope.effect(() => {
     const { connection, credentials } = scope;
@@ -92,7 +140,9 @@ export function apply(ctx) {
       register("crew", () => Response.json(catalog, { headers })),
       register("deepseek", async request => {
         const force = new URL(request.url).searchParams.get("refresh") === "1";
-        return Response.json({ ...await balance(force), today: today() }, { headers });
+        const account = await balance(force);
+        const day = dayTotals(totals, localDay());
+        return Response.json({ ...account, today: day.tokens, estimated: day.cost, pricedTokens: day.pricedTokens }, { headers });
       }),
     ];
     for (const file of ["quota.png", ...catalog.map(role => role.id + ".png")]) {

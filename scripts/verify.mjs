@@ -14,7 +14,7 @@ assert.equal(new Set(crew.map(role => role.id)).size, crew.length);
 for (const role of crew) assert.match(role.id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const art = ["quota", ...crew.map(role => role.id)].map(id => "assets/" + id + ".png");
 const expected = ["README.md", "assets/crew.json", "cordis.patch.yml", "lib/client.js",
-  "lib/host.js", "package.json", ...art].sort();
+  "lib/host.js", "lib/pricing-period.js", "package.json", ...art].sort();
 
 const pack = JSON.parse(execFileSync(process.execPath, [
   process.env.npm_execpath, "pack", "--dry-run", "--ignore-scripts", "--json",

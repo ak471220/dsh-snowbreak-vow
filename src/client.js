@@ -196,10 +196,21 @@ function resetTime(w) {
     month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
   }) + " 重置" : "重置时间待同步";
 }
+function spendReading(data) {
+  const currency = data.balances?.length === 1 && data.balances[0].currency === "USD" ? "USD" : "CNY";
+  const amount = data.estimated?.[currency];
+  const partial = data.pricedTokens < data.today;
+  if (!Number.isFinite(amount) || (partial && !data.pricedTokens)) return { label: "今日预估", value: "待计价" };
+  const symbol = currency === "USD" ? "$" : "¥";
+  const value = amount > 0 && amount < 0.0001 ? "< " + symbol + "0.0001" :
+    symbol + amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2);
+  return { label: partial ? "部分预估" : "今日预估", value };
+}
 function quotaReading(source, data) {
   if (!source) return h("p", { className: "sv-message" }, "当前会话没有匹配的读数来源。可在伴侣设置中选择额度来源。");
   if (!data) return h("p", { className: "sv-message" }, "正在同步…");
   if (source === "deepseek") {
+    const spend = spendReading(data);
     return h("div", { className: "sv-read" },
       data.status === "ready"
         ? h("div", { className: "sv-balances" }, data.balances.map(({ currency, amount }) =>
@@ -208,7 +219,10 @@ function quotaReading(source, data) {
           "no-key": "请先在 DSH 模型设置中配置 DeepSeek 官方 API Key。",
           auth: "DeepSeek API 凭据需更新。",
         })[data.status] || "DeepSeek 余额暂不可用。"),
-      Number.isFinite(data.today) && h("div", { className: "sv-reset" }, "今日已记录 " + data.today.toLocaleString("zh-CN") + " Token")
+      Number.isFinite(data.today) && h("div", { className: "sv-daily" },
+        h("div", null, h("span", null, "今日用量"), h("strong", null, data.today.toLocaleString("zh-CN") + " Token")),
+        h("div", { title: "按本机 DSH 记录的模型、缓存及峰谷单价估算。缺少明细的用量未计价。" },
+          h("span", null, spend.label), h("strong", null, spend.value)))
     );
   }
   if (data.status !== "ready") {
@@ -576,7 +590,7 @@ function Widget({ rpc }) {
       h("header", null, h("b", null, role.name + " · 悄悄话"), button("×", () => setPanel(""), "收起")),
       h("p", null, dialogues[(line.current - 1) % dialogues.length])),
     panel === "quota" && h("section", {
-      ref: panelBox, className: "sv-quota", style: { left, top, width, height: quotaHeight, backgroundImage: 'url("' + backdrop + '")' },
+      ref: panelBox, className: "sv-quota", style: { left, top, width, height: quotaHeight, backgroundImage: 'linear-gradient(95deg, rgba(18,29,46,.92), rgba(22,34,51,.62) 48%, rgba(18,29,46,.08) 86%), url("' + backdrop + '")'  },
       "aria-label": "尘白恒约额度卡",
     },
       h("header", null, h("b", null, source === "deepseek" ? "DeepSeek API 余额" : source === "codex" ? "Codex 订阅额度" : "额度与用量"),

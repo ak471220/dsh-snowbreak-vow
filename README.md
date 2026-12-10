@@ -32,3 +32,5 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 在「恒约伴侣 → 伴侣提醒」可分别开关低额度、耗尽后恢复和 DeepSeek 低峰提醒，28 位伴侣各有三句专属提示。DSH 界面打开时按选定来源检查读数，默认低额度线为 Codex 20%、DeepSeek 5 元或 1 美元，阈值可改。低峰提醒按北京时间在高峰转入低峰时触发。编辑设置时到达的提醒会在收起界面后显示。
 
 在「恒约伴侣」选择角色，可单独设置她对你的称呼，留空并保存恢复默认。自定义悄悄话可使用 {称呼}。卡罗琳、陶、米拉、萨菲尔、恒沙默认称呼「分析员」，优格默认称呼「分析员哥哥」。
+
+额度卡的「今日预估」仅统计当前 DSH 服务从插件启用起记录的 DeepSeek 官方模型回复。根据回复完成时间、模型、缓存与输入输出量，按 2026-12-10 核对的[人民币价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)和[美元价格](https://api-docs.deepseek.com/quick_start/pricing/)估算，以官方账单为准。旧版只记录 Token 总数；缺少明细或单价时显示「待计价」或「部分预估」。
