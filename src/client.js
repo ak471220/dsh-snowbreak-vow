@@ -2,7 +2,7 @@ const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = requi
 const api = "/api/snowbreak-vow/";
 const registry = "dsh-snowbreak-vow";
 const storage = registry + ":preferences";
-const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true, customDialogue: {} };
+const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true, customDialogue: {}, rotateRole: false, rotateBackdrop: false, roleSeconds: 600, slideSeconds: 30 };
 const sources = { auto: "自动", deepseek: "DeepSeek", codex: "Codex" };
 const cap = (n, min, max) => Math.max(min, Math.min(max, n));
 const art = id => api + "art/" + id + ".png";
@@ -103,10 +103,14 @@ function PeakClock() {
     clock && h("span", null, period.hot ? "距低峰" : "距高峰", h("time", null, clock)));
 }
 
+function validSeconds(n) { return Number.isInteger(n) && n >= 5 && n <= 86400; }
 function getPreferences() {
   try {
     const raw = JSON.parse(localStorage.getItem(storage)) || {};
     return {
+      rotateRole: raw.rotateRole === true, rotateBackdrop: raw.rotateBackdrop === true,
+      roleSeconds: validSeconds(raw.roleSeconds) ? raw.roleSeconds : defaults.roleSeconds,
+      slideSeconds: validSeconds(raw.slideSeconds) ? raw.slideSeconds : defaults.slideSeconds,
       role: typeof raw.role === "string" ? raw.role : defaults.role,
       source: Object.hasOwn(sources, raw.source) ? raw.source : defaults.source,
       x: Number.isFinite(raw.x) && raw.x !== .98 ? cap(raw.x, 0, 1) : defaults.x,
@@ -137,6 +141,22 @@ function openBackgrounds() {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+async function slideKeys() {
+  const db = await openBackgrounds();
+  try {
+    return await new Promise((resolve, reject) => {
+      const req = db.transaction("backgrounds").objectStore("backgrounds")
+        .getAllKeys(IDBKeyRange.bound("slide:", "slide:\uffff"));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  } finally { db.close(); }
+}
+function SlideThumb({ id, index, remove }) {
+  const url = useRoleImage(id, "", 0);
+  return h("button", { type: "button", title: "移除第 " + (index + 1) + " 张", onClick: () => remove(id) },
+    url && h("img", { src: url, alt: "", loading: "lazy" }), "移除");
 }
 async function storedImage(id, replacement) {
   const db = await openBackgrounds();
@@ -255,7 +275,51 @@ function Widget({ rpc }) {
   const source = prefs.source === "auto" ? currentSource(current) : prefs.source;
   const customPortrait = useRoleImage(role?.id, "portrait:", portraitRevision);
   const portrait = customPortrait || (role && art(role.id));
-  const backdrop = useRoleImage(role?.id, "", backgroundRevision) || defaultArt;
+  const roleBackdrop = useRoleImage(role?.id, "", backgroundRevision) || defaultArt;
+  const [slides, setSlides] = useState([]);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [galleryBusy, setGalleryBusy] = useState(false);
+  const slideId = slides.length ? slides[slideIndex % slides.length] : null;
+  const slide = useRoleImage(prefs.rotateBackdrop ? slideId : null, "", 0);
+  const backdrop = slide || roleBackdrop;
+  useEffect(() => {
+    let active = true;
+    slideKeys().then(keys => { if (active) setSlides(keys); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (!prefs.rotateBackdrop || slides.length < 2) return;
+    const timer = setInterval(() => setSlideIndex(n => (n + 1) % slides.length), prefs.slideSeconds * 1000);
+    return () => clearInterval(timer);
+  }, [prefs.rotateBackdrop, prefs.slideSeconds, slides.length]);
+  const editing = panel === "settings";
+  useEffect(() => {
+    if (!prefs.rotateRole || editing || crew.length < 2) return;
+    const timer = setTimeout(() => {
+      const others = crew.filter(c => c.id !== role.id);
+      const next = others[Math.floor(Math.random() * others.length)];
+      line.current = 0; setNotice(null); setPanel("");
+      setPrefs(previous => ({ ...previous, role: next.id }));
+    }, prefs.roleSeconds * 1000);
+    return () => clearTimeout(timer);
+  }, [prefs.rotateRole, prefs.roleSeconds, role?.id, editing, crew]);
+  async function editGallery(files, removeId) {
+    if (galleryBusy) return;
+    setGalleryBusy(true);
+    let added = 0;
+    try {
+      if (removeId) await storedImage(removeId, null);
+      else for (const file of files) {
+        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 16 * 1024 * 1024) continue;
+        try { (await createImageBitmap(file)).close(); } catch { continue; }
+        await storedImage("slide:" + Date.now() + "-" + crypto.randomUUID(), file); added++;
+      }
+      setNotice({ type: "gallery", text: removeId ? "已移除图片" : "已添加 " + added + " / " + files.length + " 张图片" });
+    } catch { setNotice({ type: "gallery", text: "图库保存失败，请检查本地存储空间" }); }
+    finally {
+      try { setSlides(await slideKeys()); } finally { setGalleryBusy(false); }
+    }
+  }
   const size = Math.min(prefs.size, Math.max(1, Math.min(...wall)));
   const visual = portraitFrame((photoBounds?.url === portrait && photoBounds?.bounds) || wholeImage, size, prefs.mirror);
   const span = [Math.max(0, wall[0] - visual.width), Math.max(0, wall[1] - visual.height)];
@@ -513,8 +577,25 @@ function Widget({ rpc }) {
             placeholder: "每行一句，按顺序播放。清空并保存可恢复默认台词。" })),
           h("button", { type: "submit" }, "保存台词"),
           notice?.id === role.id && notice.type === "dialogue" && h("span", { role: "status" }, notice.text)),
-        imageSettings("background", "额度背景", "image/png,image/jpeg,image/webp", backdrop,
-          backdrop !== defaultArt, "PNG、JPEG 或 WebP，按原比例显示。"),
+        h("fieldset", { className: "sv-rotation" }, h("legend", null, "伴侣与背景轮换"),
+          ...[["rotateRole","随机切换伴侣","roleSeconds"],["rotateBackdrop","使用轮播图库","slideSeconds"]].map(([key,label,seconds]) =>
+            h("div", { className: "sv-rotation-row", key },
+              h("label", null, h("input", { type: "checkbox", checked: prefs[key], onChange: e => patch({ [key]: e.target.checked }) }), label),
+              h("label", null, "间隔（秒）", h("input", { type: "number", min: 5, max: 86400, step: 1,
+                "aria-label": label + "间隔（秒）", defaultValue: prefs[seconds], onBlur: e => {
+                  const n = e.target.valueAsNumber;
+                  if (validSeconds(n)) patch({ [seconds]: n });
+                  else { e.target.value = prefs[seconds]; setNotice({ type: "gallery", text: "间隔可填 5 到 86400 的整数秒" }); }
+                } })))),
+          h("p", null, "关闭图库轮播或图库为空时，使用当前伴侣的额度背景。"),
+          h("label", { className: "sv-upload" }, "添加轮播图片", h("input", { type: "file", "aria-label": "添加轮播图片",
+            multiple: true, disabled: galleryBusy, accept: "image/png,image/jpeg,image/webp", onChange: e => {
+              const files = [...e.target.files]; e.target.value = ""; void editGallery(files);
+            } })),
+          h("div", { className: "sv-slide-grid" }, slides.map((id, index) => h(SlideThumb, { key: id, id, index, remove: key => editGallery([], key) }))),
+          notice?.type === "gallery" && h("span", { role: "status" }, notice.text)),
+        imageSettings("background", "额度背景", "image/png,image/jpeg,image/webp", roleBackdrop,
+          roleBackdrop !== defaultArt, "PNG、JPEG 或 WebP，按原比例显示。"),
         imageSettings("portrait", "待机立绘", "image/png,image/webp", portrait, !!customPortrait,
           "透明 PNG 或 WebP，自动按可见范围贴边。"))));
 }

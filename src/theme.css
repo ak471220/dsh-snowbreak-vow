@@ -208,3 +208,5 @@
 
 .sv-dialogue-editor{margin:12px 0}.sv-dialogue-editor textarea{display:block;box-sizing:border-box;width:100%;margin:6px 0;padding:8px;font:inherit;resize:vertical}.sv-dialogue-editor span{margin-left:8px}
 .sv-voice p{overflow-wrap:anywhere;max-height:32vh;overflow:auto}
+
+.sv-rotation{border:1px solid #b6c4ce;border-radius:6px;margin:14px 0;padding:12px}.sv-rotation legend{font-weight:700}.sv-rotation p{font-size:12px}.sv-rotation-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:5px 0}.sv-rotation-row input[type=number]{width:7ch;margin-left:5px}.sv-slide-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.sv-slide-grid button{display:grid}.sv-slide-grid img{width:64px;height:36px;object-fit:cover}
