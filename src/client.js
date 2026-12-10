@@ -3,6 +3,7 @@ const api = "/api/snowbreak-vow/";
 const registry = "dsh-snowbreak-vow";
 const storage = registry + ":preferences";
 const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true, customDialogue: {}, rotateRole: false, rotateBackdrop: false, roleSeconds: 600, slideSeconds: 30 };
+const alertDefaults = { warnLow: true, warnBack: true, warnOffpeak: true, low: 20, lowCNY: 5, lowUSD: 1 };
 const sources = { auto: "自动", deepseek: "DeepSeek", codex: "Codex" };
 const cap = (n, min, max) => Math.max(min, Math.min(max, n));
 const art = id => api + "art/" + id + ".png";
@@ -50,43 +51,6 @@ function portraitFrame(bounds, size, mirror) {
   };
 }
 
-const shanghaiOffset = 8 * 3_600_000;
-const dayLength = 24 * 3_600_000;
-const peakStarts = [9, 14];
-const peakEnds = [12, 18];
-// State Council holiday closures. DeepSeek lists weekends as off-peak as well.
-const holidays = {
-  2026: [[101, 103], [215, 223], [404, 406], [501, 505], [619, 621], [925, 927], [1001, 1007]],
-  2027: [[101, 103], [205, 213], [403, 405], [501, 505], [609, 609], [915, 915], [1001, 1007]],
-};
-
-function pricingPeriod(now) {
-  const local = new Date(now + shanghaiOffset);
-  const midnight = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
-  const isWeekday = date => date.getUTCDay() >= 1 && date.getUTCDay() <= 5;
-  const isHoliday = (date, ranges) => {
-    const md = (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
-    return ranges.some(([first, last]) => first <= md && md <= last);
-  };
-  const ranges = holidays[local.getUTCFullYear()];
-  if (!ranges && isWeekday(local)) return null;
-  const hour = local.getUTCHours();
-  const hot = !!ranges && !isHoliday(local, ranges) && isWeekday(local) &&
-    peakStarts.some((start, index) => hour >= start && hour < peakEnds[index]);
-  for (let day = midnight; day <= midnight + 14 * dayLength; day += dayLength) {
-    const date = new Date(day);
-    if (!isWeekday(date)) continue;
-    const period = holidays[date.getUTCFullYear()];
-    if (!period) break;
-    if (isHoliday(date, period)) continue;
-    for (const hour of hot ? peakEnds : peakStarts) {
-      const next = day + hour * 3_600_000 - shanghaiOffset;
-      if (next > now) return { hot, next };
-    }
-  }
-  return { hot, next: null };
-}
-
 function PeakClock() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -107,7 +71,14 @@ function validSeconds(n) { return Number.isInteger(n) && n >= 5 && n <= 86400; }
 function getPreferences() {
   try {
     const raw = JSON.parse(localStorage.getItem(storage)) || {};
+    const alerts = { ...alertDefaults };
+    for (const key of ["warnLow", "warnBack", "warnOffpeak"]) alerts[key] = raw[key] !== false;
+    for (const key of ["low", "lowCNY", "lowUSD"]) {
+      const max = key === "low" ? 100 : 1e9;
+      if (Number.isFinite(raw[key]) && raw[key] >= 0 && raw[key] <= max) alerts[key] = raw[key];
+    }
     return {
+      ...alerts,
       rotateRole: raw.rotateRole === true, rotateBackdrop: raw.rotateBackdrop === true,
       roleSeconds: validSeconds(raw.roleSeconds) ? raw.roleSeconds : defaults.roleSeconds,
       slideSeconds: validSeconds(raw.slideSeconds) ? raw.slideSeconds : defaults.slideSeconds,
@@ -122,7 +93,7 @@ function getPreferences() {
         ([id, value]) => /^[\w-]+$/.test(id) && typeof value === "string" && value.length <= 4000 && value.trim()
       )),
     };
-  } catch { return { ...defaults }; }
+  } catch { return { ...defaults, ...alertDefaults }; }
 }
 function providerId() {
   // The model picker publishes the exact provider ID on the active trigger.
@@ -256,6 +227,24 @@ function Widget({ rpc }) {
   const [panel, setPanel] = useState("");
   const [records, setRecords] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [alerts, setAlerts] = useState([]);
+  const [activeAlert, setActiveAlert] = useState(null);
+  const states = useRef({});
+  const watching = prefs.warnLow || prefs.warnBack;
+  useEffect(() => {
+    if (!prefs.warnOffpeak) return;
+    let period = pricingPeriod(Date.now());
+    const tick = () => {
+      const now = Date.now();
+      const next = pricingPeriod(now);
+      if (lowPeriodStarted(period, next, now)) {
+        setAlerts(queue => [...queue, { kind: "offpeak", text: "DeepSeek 已进入低峰时段。" }]);
+      }
+      period = next;
+    };
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [prefs.warnOffpeak]);
   const [current, setCurrent] = useState(providerId);
   const [wall, setWall] = useState(viewportSize);
   const [float, setFloat] = useState(null);
@@ -272,6 +261,12 @@ function Widget({ rpc }) {
   const savingImage = useRef(false);
   const forceNext = useRef(false);
   const role = crew.find(c => c.id === prefs.role) || crew[0];
+  useEffect(() => {
+    if (panel || !role || !alerts.length) return;
+    setActiveAlert(alerts[0]);
+    setAlerts(queue => queue.slice(1));
+    setPanel("alert");
+  }, [panel, role, alerts]);
   const source = prefs.source === "auto" ? currentSource(current) : prefs.source;
   const customPortrait = useRoleImage(role?.id, "portrait:", portraitRevision);
   const portrait = customPortrait || (role && art(role.id));
@@ -358,7 +353,7 @@ function Widget({ rpc }) {
     };
   }, []);
   useEffect(() => {
-    if (panel !== "quota" && panel !== "voice") return;
+    if (panel !== "quota" && panel !== "voice" && panel !== "alert") return;
     const node = panelBox.current;
     let timer;
     function resetTimer() {
@@ -386,20 +381,45 @@ function Widget({ rpc }) {
     try { localStorage.setItem(storage, JSON.stringify(prefs)); } catch {}
   }, [prefs]);
   useEffect(() => {
-    if (!panel) return;
+    if (prefs.source !== "auto" || (!watching && !panel)) return;
     const sync = () => setCurrent(providerId());
     sync();
     const timer = setInterval(sync, 650);
     return () => clearInterval(timer);
-  }, [panel]);
+  }, [prefs.source, watching, !!panel]);
+  const readingQuota = panel === "quota";
   useEffect(() => {
-    if (panel !== "quota" || !source) return;
+    if ((!readingQuota && !watching) || !source) return;
     const controller = new AbortController();
     const read = async (force = false) => {
       try {
         const timeout = AbortSignal.any([controller.signal, AbortSignal.timeout(28000)]);
         const data = source === "codex" ? await readCodex(rpc, force, timeout) : await readDeepSeek(force, timeout);
-        if (!controller.signal.aborted) setRecords({ source, data });
+        if (controller.signal.aborted) return;
+        setRecords({ source, data });
+        if (data.status !== "ready" || !watching) return;
+        const readings = source === "codex" ? data.windows
+          .filter(w => !w.reset || w.reset > Date.now() / 1000)
+          .map(w => ({ key: "codex:" + w.seconds, value: w.left, threshold: prefs.low,
+            cycle: w.reset || 0, text: "Codex " + formatWindow(w.seconds) + "剩余 " + percentage(w) }))
+          : data.balances.map(b => ({ key: "deepseek:" + b.currency, value: Number(b.amount),
+            threshold: b.currency === "CNY" ? prefs.lowCNY : prefs.lowUSD, cycle: 0,
+            text: "DeepSeek 余额 " + b.amount + " " + b.currency }));
+        const grouped = new Map();
+        for (const reading of readings) {
+          if (!Number.isFinite(reading.value)) continue;
+          const key = storage + ":alert:" + reading.key;
+          let previous = states.current[key];
+          try { previous = JSON.parse(localStorage.getItem(key)) || previous; } catch {}
+          const { state, event } = quotaTransition(previous, reading.value, reading.threshold, reading.cycle);
+          states.current[key] = state;
+          try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
+          if (event && prefs[event === "quotaLow" ? "warnLow" : "warnBack"]) {
+            grouped.set(event, [...(grouped.get(event) || []), reading.text]);
+          }
+        }
+        if (grouped.size) setAlerts(queue => [...queue, ...Array.from(grouped,
+          ([kind, texts]) => ({ kind, text: texts.join("，") }))]);
       } catch {
         if (!controller.signal.aborted) setRecords({ source, data: { status: "unavailable" } });
       }
@@ -408,7 +428,7 @@ function Widget({ rpc }) {
     forceNext.current = false;
     const timer = setInterval(read, 60000);
     return () => { controller.abort(); clearInterval(timer); };
-  }, [panel, source, update, rpc]);
+  }, [readingQuota, source, update, rpc, watching, prefs.warnLow, prefs.warnBack, prefs.low, prefs.lowCNY, prefs.lowUSD]);
   useEffect(() => {
     if (!panel) return;
     const esc = e => { if (e.key === "Escape" && !e.defaultPrevented) setPanel(""); };
@@ -543,6 +563,9 @@ function Widget({ rpc }) {
       style: { left: visual.imageX, top: visual.imageY, width: visual.imageWidth, height: visual.imageHeight,
         transform: prefs.mirror ? "scaleX(-1)" : undefined },
     })),
+    panel === "alert" && activeAlert && h("section", { ref: panelBox, className: "sv-voice", role: "status", style: { left, top, width } },
+      h("header", null, h("b", null, role.name + " · 提醒"), button("×", () => setPanel(""), "收起")),
+      h("p", null, role.lines[activeAlert.kind]?.[0]), h("small", null, activeAlert.text)),
     panel === "voice" && h("section", { ref: panelBox, className: "sv-voice", style: { left, top, width } },
       h("header", null, h("b", null, role.name + " · 悄悄话"), button("×", () => setPanel(""), "收起")),
       h("p", null, dialogues[(line.current - 1) % dialogues.length])),
@@ -577,6 +600,18 @@ function Widget({ rpc }) {
           h("label", null, "立绘大小 ", h("input", { type: "range", min: 96, max: 220, value: prefs.size, onChange: e => patch({ size: Number(e.target.value) }) })),
           h("label", null, h("input", { type: "checkbox", checked: prefs.mirror, onChange: e => patch({ mirror: e.target.checked }) }), " 水平翻转"),
           h("label", null, h("input", { type: "checkbox", checked: prefs.tapSound, onChange: e => patch({ tapSound: e.target.checked }) }), " 点击音效")),
+        h("fieldset", { className: "sv-rotation" }, h("legend", null, "伴侣提醒"),
+          ...[["warnLow","额度或余额偏低"],["warnBack","用尽的额度或余额恢复"],["warnOffpeak","DeepSeek 进入低峰"]].map(([key,label]) =>
+            h("label", { key, className: "sv-alert-option" }, h("input", { type: "checkbox", checked: prefs[key],
+              onChange: e => patch({ [key]: e.target.checked }) }), label)),
+          ...[["low","Codex 剩余（%）",100],["lowCNY","DeepSeek 余额（元）",1e9],["lowUSD","DeepSeek 余额（美元）",1e9]].map(([key,label,max]) =>
+            h("label", { key, className: "sv-alert-option" }, label, h("input", { type: "number", min: 0, max, step: "any",
+              defaultValue: prefs[key], onBlur: e => {
+                const value = e.target.valueAsNumber;
+                if (Number.isFinite(value) && value >= 0 && value <= max) patch({ [key]: value });
+                else e.target.value = prefs[key];
+              } }))),
+          h("p", null, "运行时跟随当前额度来源，低于或等于阈值时提醒。低峰提醒按北京时间。")),
         h("form", { key: role.id, className: "sv-dialogue-editor", onSubmit: e => {
           e.preventDefault();
           const text = e.currentTarget.elements.dialogue.value.trim();

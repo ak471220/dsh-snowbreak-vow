@@ -206,3 +206,6 @@
 .sv-voice p{overflow-wrap:anywhere;max-height:32vh;overflow:auto}
 
 .sv-rotation{border:1px solid #b6c4ce;border-radius:6px;margin:14px 0;padding:12px}.sv-rotation legend{font-weight:700}.sv-rotation p{font-size:12px}.sv-rotation-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:5px 0}.sv-rotation-row input[type=number]{width:7ch;margin-left:5px}.sv-slide-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.sv-slide-grid button{display:grid}.sv-slide-grid img{width:64px;height:36px;object-fit:cover}
+
+.sv-alert-option { display: inline-flex; align-items: center; gap: 4px; margin: 4px 10px 4px 0; }
+.sv-alert-option input[type=number] { width: 5em; }
