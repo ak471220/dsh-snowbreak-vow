@@ -223,7 +223,7 @@ function resetTime(w) {
   }) + " 重置" : "重置时间待同步";
 }
 function quotaReading(source, data) {
-  if (!source) return h("p", { className: "sv-message" }, "当前会话没有匹配的读数来源。可在上方手动选择。");
+  if (!source) return h("p", { className: "sv-message" }, "当前会话没有匹配的读数来源。可在伴侣设置中选择额度来源。");
   if (!data) return h("p", { className: "sv-message" }, "正在同步…");
   if (source === "deepseek") {
     return h("div", { className: "sv-read" },
@@ -357,6 +357,22 @@ function Widget({ rpc }) {
       void context?.close().catch(() => {});
     };
   }, []);
+  useEffect(() => {
+    if (panel !== "quota" && panel !== "voice") return;
+    const node = panelBox.current;
+    let timer;
+    function resetTimer() {
+      clearTimeout(timer);
+      timer = setTimeout(() => setPanel(""), 15000);
+    }
+    const events = ["pointermove", "pointerdown", "click", "wheel", "keydown", "focusin"];
+    resetTimer();
+    for (const event of events) node.addEventListener(event, resetTimer, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      for (const event of events) node.removeEventListener(event, resetTimer);
+    };
+  }, [panel]);
   useLayoutEffect(() => {
     const node = panelBox.current;
     if (!node) return;
@@ -531,7 +547,7 @@ function Widget({ rpc }) {
       h("header", null, h("b", null, role.name + " · 悄悄话"), button("×", () => setPanel(""), "收起")),
       h("p", null, dialogues[(line.current - 1) % dialogues.length])),
     panel === "quota" && h("section", {
-      className: "sv-quota", style: { left, top, width, height: quotaHeight, backgroundImage: 'url("' + backdrop + '")' },
+      ref: panelBox, className: "sv-quota", style: { left, top, width, height: quotaHeight, backgroundImage: 'url("' + backdrop + '")' },
       "aria-label": "尘白恒约额度卡",
     },
       h("header", null, h("b", null, source === "deepseek" ? "DeepSeek API 余额" : source === "codex" ? "Codex 订阅额度" : "额度与用量"),
@@ -539,8 +555,6 @@ function Widget({ rpc }) {
           button("↻", () => { forceNext.current = true; setRecords(null); setUpdate(n => n + 1); }, "刷新读数"),
           button("⚙", () => { setNotice(null); setPanel("settings"); }, "伴侣设置"),
           button("×", () => setPanel(""), "收起"))),
-      h("div", { className: "sv-source", "aria-label": "读数来源" }, Object.entries(sources).map(([key, label]) =>
-        button(label, () => patch({ source: key }), label, { key, "aria-pressed": prefs.source === key }))),
       h("div", { className: "sv-content", "aria-live": "polite" },
         quotaReading(source, records?.source === source ? records.data : null)),
       source === "deepseek" && h(PeakClock)),
@@ -556,6 +570,9 @@ function Widget({ rpc }) {
             key: item.id, type: "button", "aria-pressed": role.id === item.id,
             onClick: () => { line.current = 0; setNotice(null); patch({ role: item.id }); },
           }, h("img", { src: art(item.id), alt: "", loading: "lazy" }), item.name))),
+        h("label", { className: "sv-source" }, "额度来源",
+          h("select", { value: prefs.source, onChange: e => patch({ source: e.target.value }) },
+            Object.entries(sources).map(([key, label]) => h("option", { key, value: key }, label)))),
         h("div", { className: "sv-setting-row" },
           h("label", null, "立绘大小 ", h("input", { type: "range", min: 96, max: 220, value: prefs.size, onChange: e => patch({ size: Number(e.target.value) }) })),
           h("label", null, h("input", { type: "checkbox", checked: prefs.mirror, onChange: e => patch({ mirror: e.target.checked }) }), " 水平翻转"),

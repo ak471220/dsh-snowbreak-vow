@@ -62,7 +62,7 @@
 }
 .sv-widget header { justify-content: space-between; }
 .sv-widget header b { font-size: 13px; }
-.sv-widget :is(.sv-buttons, .sv-source, .sv-voice header, .sv-settings) button,
+.sv-widget :is(.sv-buttons, .sv-voice header, .sv-settings) button,
 .sv-upload {
   padding: 3px 6px;
   color: inherit;
@@ -71,14 +71,10 @@
   background: transparent;
   text-shadow: inherit;
 }
-.sv-widget :is(.sv-buttons, .sv-source) button:hover { color: var(--sv-gold); }
-.sv-source { margin-top: 4px; }
-.sv-quota :is(.sv-source, .sv-buttons) button { padding: 2px 5px; font-size: 12px; }
-.sv-source button[aria-pressed=true] {
-  color: #ffedbc;
-  border-color: var(--sv-gold);
-  background: #24334777;
-}
+.sv-widget .sv-buttons button:hover { color: var(--sv-gold); }
+.sv-source { margin-top: 12px; }
+.sv-source select { font: inherit; color: var(--sv-ink); }
+.sv-quota .sv-buttons button { padding: 2px 5px; font-size: 12px; }
 .sv-quota .sv-content {
   overflow: auto;
   margin-top: auto;
