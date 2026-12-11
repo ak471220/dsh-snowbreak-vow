@@ -1,7 +1,8 @@
 import { createReadStream, readFileSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { createZstdDecompress } from "node:zlib";
+import { zstdDecompress } from "node:zlib";
+import { promisify } from "node:util";
 import { pipeline } from "node:stream/promises";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
@@ -127,6 +128,54 @@ function addUsage(totals, usage) {
   }
 }
 
+// DSH appends independent Zstandard frames. Electron's Node 24 decoder can
+// reject a valid second frame if fed the entire concatenation as one stream.
+const decodeFrame = promisify(zstdDecompress);
+function frameEnd(bytes, start) {
+  if (bytes.length - start < 5) return 0;
+  if (bytes.readUInt32LE(start) !== 0xfd2fb528) throw Error("Invalid session frame");
+  const descriptor = bytes[start + 4];
+  if (descriptor & 0x18) throw Error("Invalid session frame header");
+  const singleSegment = Boolean(descriptor & 0x20);
+  const dictionaryBytes = [0, 1, 2, 4][descriptor & 3];
+  const sizeBytes = [Number(singleSegment), 2, 4, 8][descriptor >>> 6];
+  let pos = start + 5 + Number(!singleSegment) + dictionaryBytes + sizeBytes;
+  while (pos + 3 <= bytes.length) {
+    const block = bytes.readUIntLE(pos, 3);
+    const type = (block >>> 1) & 3;
+    if (type === 3) throw Error("Invalid session block");
+    pos += 3 + (type === 1 ? 1 : block >>> 3);
+    if (block & 1) {
+      const end = pos + (descriptor & 4 ? 4 : 0);
+      return end <= bytes.length ? end : 0;
+    }
+  }
+  return 0;
+}
+
+async function* sessionText(chunks) {
+  let bytes = Buffer.alloc(0), used = 0;
+  for await (const chunk of chunks) {
+    if (used + chunk.length > bytes.length) {
+      const larger = Buffer.allocUnsafe(Math.max(bytes.length * 2, used + chunk.length));
+      bytes.copy(larger, 0, 0, used);
+      bytes = larger;
+    }
+    chunk.copy(bytes, used);
+    used += chunk.length;
+    const content = bytes.subarray(0, used);
+    let start = 0;
+    while (start < used) {
+      const end = frameEnd(content, start);
+      if (!end) break;
+      yield await decodeFrame(content.subarray(start, end));
+      start = end;
+    }
+    if (start) used = bytes.copy(bytes, 0, start, used);
+  }
+  if (used) throw Error("Incomplete session frame");
+}
+
 // Account-login turns have never been included in the API-key journal. Keep
 // their history separate so upgrading cannot count old API-key entries twice.
 function accountHistory(home) {
@@ -154,8 +203,8 @@ function accountHistory(home) {
       if (!entry.isFile() || entry.name !== "session.v4.jsonl.zstd") continue;
       if (localDay((await stat(path)).mtimeMs) < state.day) continue;
       let sessionId;
-      await pipeline(createReadStream(path), createZstdDecompress(), async stream => {
-        const lines = createInterface({ input: stream, crlfDelay: Infinity });
+      await pipeline(createReadStream(path), sessionText, async stream => {
+        const lines = createInterface({ input: Readable.from(stream), crlfDelay: Infinity });
         for await (const line of lines) {
           if (!sessionId) sessionId = JSON.parse(line).id;
           else if (line.startsWith('{"type":"assistant/message"')) {
@@ -164,11 +213,11 @@ function accountHistory(home) {
             if (!time || localDay(Number(time[1])) === state.day) record(state, sessionId, JSON.parse(line));
           }
         }
-      });
+      }).catch(() => { state.retryAfter = Date.now() + 60000; });
     }
   }
   return {
-    observe(session, event) { record(forDay(localDay()), session?.header?.id, event); },
+    observe(session, event) { record(forDay(localDay()), session?.id ?? session?.header?.id, event); },
     async read(day) {
       const state = forDay(day);
       if (!state.scan || (state.retryAfter && Date.now() >= state.retryAfter)) {
