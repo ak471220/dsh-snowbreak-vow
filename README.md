@@ -21,7 +21,7 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 
 ## 开发
 
-需要 Node.js 24 或更新版本。执行 `npm run build` 生成 `lib/`，再执行 `npm run verify` 检查安装包清单和图片元数据。推送与 `package.json` 版本一致的 `vX.Y.Z` 标签后，GitHub Actions 会构建并在该版本的发行页上传 `dsh-snowbreak-vow.tgz`。
+需要 Node.js 24 或更新版本。执行 `npm run build` 生成 `lib/`，再执行 `npm run verify` 检查安装包清单和图片元数据。推送与 `package.json` 版本一致的 `vX.Y.Z` 标签后，GitHub Actions 会构建并在该版本的发行页上传 `dsh-snowbreak-vow.tgz`。GitHub Release 成功后，publish.yml 会校验同一个安装包并通过 npm Trusted Publishing 发布至 npm，随后核对公开包的完整性。需要补发时，可从默认分支手动运行该工作流，填写已有 Release 标签。
 
 《尘白禁区》同人项目，角色及相关游戏元素归各自权利方所有。
 

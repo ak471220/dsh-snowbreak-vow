@@ -1,7 +1,15 @@
 name: Publish DSH plugin to npm
 
 on:
+  workflow_run:
+    workflows: ["Release DSH plugin on GitHub"]
+    types: [completed]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing GitHub Release tag to publish
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -9,19 +17,46 @@ permissions:
 
 jobs:
   publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - name: Verify release tag
-        run: node --input-type=module -e 'import fs from "node:fs"; const version = JSON.parse(fs.readFileSync("package.json", "utf8")).version; if (process.env.GITHUB_REF_NAME !== "v" + version) process.exit(1)'
-      - run: npm run build
-      - run: git diff --exit-code -- lib/
-      - run: npm run verify
-      - run: npm publish --access public --ignore-scripts
+      - name: Download and verify the GitHub Release package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tag="$RELEASE_TAG"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            version=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$RELEASE_SHA" -H 'Accept: application/vnd.github.raw+json' | jq -er .version)
+            tag="v$version"
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset=dsh-snowbreak-vow.tgz
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset"
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[] | select(.name == "dsh-snowbreak-vow.tgz") | .digest')
+          [[ "$digest" == "sha256:$(sha256sum "$asset" | cut -d' ' -f1)" ]]
+          tar -xOzf "$asset" package/package.json | jq -e --arg version "${tag#v}" '.name == "dsh-snowbreak-vow" and .version == $version'
+          echo "RELEASE_VERSION=${tag#v}" >> "$GITHUB_ENV"
+      - name: Publish the verified tarball
+        run: |
+          set -euo pipefail
+          asset="$RUNNER_TEMP/dsh-snowbreak-vow.tgz"
+          expected="sha512-$(openssl dgst -sha512 -binary "$asset" | openssl base64 -A)"
+          metadata="$RUNNER_TEMP/npm-version.json"
+          url="https://registry.npmjs.org/dsh-snowbreak-vow/$RELEASE_VERSION"
+          status=$(curl -sS -w '%{http_code}' -o "$metadata" "$url")
+          if [[ "$status" == 404 ]]; then
+            npm publish "$asset" --access public --ignore-scripts
+            curl --retry 5 --retry-all-errors -fsS "$url" -o "$metadata"
+          else
+            [[ "$status" == 200 ]]
+          fi
+          jq -e --arg expected "$expected" '.dist.integrity == $expected' "$metadata"
