@@ -1,7 +1,7 @@
 import { createReadStream, readFileSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { zstdDecompress } from "node:zlib";
+import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { pipeline } from "node:stream/promises";
 import { createHash } from "node:crypto";
@@ -130,7 +130,8 @@ function addUsage(totals, usage) {
 
 // DSH appends independent Zstandard frames. Electron's Node 24 decoder can
 // reject a valid second frame if fed the entire concatenation as one stream.
-const decodeFrame = promisify(zstdDecompress);
+// Embedded runtimes without Zstandard can still serve live readings and artwork.
+const decodeFrame = zlib.zstdDecompress && promisify(zlib.zstdDecompress);
 function frameEnd(bytes, start) {
   if (bytes.length - start < 5) return 0;
   if (bytes.readUInt32LE(start) !== 0xfd2fb528) throw Error("Invalid session frame");
@@ -202,6 +203,10 @@ function accountHistory(home) {
       if (entry.isDirectory() && depth < 2) await walk(path, state, depth + 1);
       if (!entry.isFile() || entry.name !== "session.v4.jsonl.zstd") continue;
       if (localDay((await stat(path)).mtimeMs) < state.day) continue;
+      if (!decodeFrame) {
+        state.unsupported = true;
+        continue;
+      }
       let sessionId;
       await pipeline(createReadStream(path), sessionText, async stream => {
         const lines = createInterface({ input: Readable.from(stream), crlfDelay: Infinity });
@@ -225,7 +230,7 @@ function accountHistory(home) {
         state.scan = walk(join(home, "sessions"), state).catch(() => { state.retryAfter = Date.now() + 60000; });
       }
       await state.scan;
-      return { totals: state.totals, partial: !!state.retryAfter };
+      return { totals: state.totals, partial: !!(state.retryAfter || state.unsupported) };
     },
   };
 }

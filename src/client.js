@@ -2,13 +2,32 @@ const { createElement: h, useEffect, useLayoutEffect, useRef, useState } = requi
 const api = "/api/snowbreak-vow/";
 const registry = "dsh-snowbreak-vow";
 const storage = registry + ":preferences";
-const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, mirror: false, tapSound: true, customDialogue: {}, customAddresses: {}, rotateRole: false, rotateBackdrop: false, roleSeconds: 600, slideSeconds: 30 };
+const defaults = { role: "acacia", source: "auto", x: 1, y: 1, size: 144, phoneSize: 84, mirror: false, tapSound: true, customDialogue: {}, customAddresses: {}, rotateRole: false, rotateBackdrop: false, roleSeconds: 600, slideSeconds: 30 };
 const alertDefaults = { warnLow: true, warnBack: true, warnOffpeak: true, low: 20, lowCNY: 5, lowUSD: 1 };
 const sources = { auto: "自动", deepseek: "DeepSeek", codex: "Codex" };
 const cap = (n, min, max) => Math.max(min, Math.min(max, n));
 const art = id => api + "art/" + id + ".png";
 const defaultArt = art("quota");
-const viewportSize = () => [document.documentElement.clientWidth, document.documentElement.clientHeight];
+function viewportSize() {
+  const root = document.documentElement;
+  const phone = root.classList.contains("dshm-phone");
+  const view = phone && window.visualViewport;
+  const width = view ? view.width : root.clientWidth;
+  const height = view ? view.height : root.clientHeight;
+  const left = view ? view.offsetLeft : 0;
+  const top = view ? view.offsetTop : 0;
+  let bottom = height;
+  if (phone) {
+    const seats = document.querySelectorAll('[data-composer-seat], [class*="composerSeat"]');
+    for (const seat of seats) {
+      const rect = seat.getBoundingClientRect();
+      if (rect.width && rect.height && rect.top > top + 80 && rect.top < top + height) {
+        bottom = Math.min(bottom, rect.top - top);
+      }
+    }
+  }
+  return { width, height, left, top, bottom, phone };
+}
 const wholeImage = { left: 0, top: 0, right: 1, bottom: 1, aspect: 1 };
 
 function imageBounds(image, width, height) {
@@ -156,6 +175,7 @@ function getPreferences() {
       x: Number.isFinite(raw.x) && raw.x !== .98 ? cap(raw.x, 0, 1) : defaults.x,
       y: Number.isFinite(raw.y) && raw.y !== .98 ? cap(raw.y, 0, 1) : defaults.y,
       size: Number.isFinite(raw.size) ? cap(raw.size, 96, 220) : defaults.size,
+      phoneSize: Number.isFinite(raw.phoneSize) ? cap(raw.phoneSize, 56, 128) : defaults.phoneSize,
       mirror: raw.mirror === true,
       tapSound: raw.tapSound !== false,
       customAddresses: Object.fromEntries(Object.entries(raw.customAddresses || {}).filter(
@@ -356,7 +376,9 @@ function Widget({ rpc }) {
     setAlerts(queue => queue.slice(1));
     setPanel("alert");
   }, [panel, role, alerts]);
-  const source = prefs.source === "auto" ? currentSource(current) : prefs.source;
+  const source = prefs.source === "auto"
+    ? currentSource(current) || (wall.phone && !current ? "deepseek" : "")
+    : prefs.source;
   const customPortrait = useRoleImage(role?.id, "portrait:", portraitRevision);
   const portrait = customPortrait || (role && art(role.id));
   const roleBackdrop = useRoleImage(role?.id, "", backgroundRevision) || defaultArt;
@@ -404,22 +426,32 @@ function Widget({ rpc }) {
       try { setSlides(await slideKeys()); } finally { setGalleryBusy(false); }
     }
   }
-  const size = Math.min(prefs.size, Math.max(1, Math.min(...wall)));
+  const { phone, width: screenWidth, height: screenHeight } = wall;
+  const inset = phone ? 8 : 0;
+  const room = Math.max(1, wall.bottom - 2 * inset);
+  const preferredSize = phone ? prefs.phoneSize : prefs.size;
+  const size = Math.min(preferredSize, Math.max(1, screenWidth - 2 * inset), room);
   const bounds = photoBounds?.url === portrait ? photoBounds?.bounds : null;
   const visual = portraitFrame(bounds || wholeImage, size, prefs.mirror);
   const pixelWidth = Math.max(1, Math.round(visual.width * ratio));
   const pixelHeight = Math.max(1, Math.round(visual.height * ratio));
-  const span = [Math.max(0, wall[0] - visual.width), Math.max(0, wall[1] - visual.height)];
+  const span = [Math.max(0, screenWidth - 2 * inset - visual.width), Math.max(0, room - visual.height)];
   const x = float ? cap(float[0], 0, span[0]) : prefs.x * span[0];
   const y = float ? cap(float[1], 0, span[1]) : prefs.y * span[1];
-  const width = Math.max(1, Math.min(276, wall[0] - 8));
-  const quotaHeight = Math.max(1, Math.min(width * 9 / 16, wall[1] - 8));
-  const left = cap(x + visual.width / 2 - width / 2, 4, Math.max(4, wall[0] - width - 4));
+  const width = Math.max(1, Math.min(phone ? 312 : 276, screenWidth - (phone ? 16 : 8)));
+  const quotaHeight = Math.max(1, Math.min(width * 9 / 16, wall.bottom - 8));
+  let left = wall.left + cap(x + inset + visual.width / 2 - width / 2, 4, Math.max(4, screenWidth - width - 4));
   const cardHeight = panel === "quota" ? quotaHeight : panelHeight || quotaHeight;
-  const below = y + visual.height + 5;
-  const above = y - cardHeight - 5;
-  const top = cap(below + cardHeight + 4 <= wall[1] || above < 4 && wall[1] - below > y ? below : above,
-    4, Math.max(4, wall[1] - cardHeight - 4));
+  const below = y + inset + visual.height + 5;
+  const above = y + inset - cardHeight - 5;
+  // In landscape there may be room beside the character but none above or below.
+  if (phone && above < 4 && below + cardHeight + 4 > wall.bottom) {
+    const right = x + inset + visual.width + 6;
+    if (right + width <= screenWidth - 4) left = wall.left + right;
+    else if (x + inset >= width + 10) left = wall.left + x + inset - width - 6;
+  }
+  const top = wall.top + cap(below + cardHeight + 4 <= wall.bottom || above < 4 && wall.bottom - below > y ? below : above,
+    4, Math.max(4, wall.bottom - cardHeight - 4));
   const patch = changes => setPrefs(before => ({ ...before, ...changes }));
 
   useEffect(() => {
@@ -430,20 +462,46 @@ function Widget({ rpc }) {
       .catch(() => {});
     const resize = () => {
       const next = viewportSize();
-      setWall(previous => previous[0] === next[0] && previous[1] === next[1] ? previous : next);
+      setWall(previous => Object.keys(next).every(key => previous[key] === next[key]) ? previous : next);
     };
     const observer = new ResizeObserver(resize);
     observer.observe(document.documentElement);
+    const flags = new MutationObserver(resize);
+    flags.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    window.visualViewport?.addEventListener("resize", resize);
+    window.visualViewport?.addEventListener("scroll", resize);
     window.addEventListener("resize", resize);
+    resize();
     return () => {
       controller.abort();
       observer.disconnect();
+      flags.disconnect();
+      clearTimeout(drag.current?.hold);
+      window.visualViewport?.removeEventListener("resize", resize);
+      window.visualViewport?.removeEventListener("scroll", resize);
       window.removeEventListener("resize", resize);
       const context = audio.current;
       audio.current = null;
       void context?.close().catch(() => {});
     };
   }, []);
+  useEffect(() => {
+    if (!phone) return;
+    // The host replaces the composer on navigation and grows it while typing.
+    const sync = () => {
+      const next = viewportSize();
+      setWall(previous => previous.bottom === next.bottom ? previous : next);
+    };
+    const timer = setInterval(sync, 500);
+    return () => clearInterval(timer);
+  }, [phone]);
+  useEffect(() => {
+    if (!phone || !editing) return;
+    const field = document.activeElement;
+    if (field?.matches(".sv-settings input, .sv-settings textarea")) {
+      field.scrollIntoView({ block: "nearest" });
+    }
+  }, [phone, editing, screenHeight, wall.top]);
   useEffect(() => {
     if (panel !== "quota" && panel !== "voice" && panel !== "alert") return;
     const node = panelBox.current;
@@ -566,19 +624,36 @@ function Widget({ rpc }) {
     if (event.button !== 0 || !event.isPrimary) return;
     suppressed.current = false;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { id: event.pointerId, sx: event.clientX, sy: event.clientY, x, y, moved: false };
+    const gesture = { id: event.pointerId, sx: event.clientX, sy: event.clientY, x, y, moved: false };
+    drag.current = gesture;
+    if (phone && event.pointerType === "touch") {
+      gesture.hold = setTimeout(() => {
+        if (drag.current === gesture && !gesture.moved) openSettings();
+      }, 480);
+    }
+  }
+  function openSettings() {
+    const gesture = drag.current;
+    if (gesture?.moved) return;
+    clearTimeout(gesture?.hold);
+    drag.current = null;
+    suppressed.current = true;
+    setNotice(null);
+    setPanel("settings");
   }
   function pointerMove(event) {
     const d = drag.current;
     if (!d || d.id !== event.pointerId) return;
     const dx = event.clientX - d.sx, dy = event.clientY - d.sy;
-    if (!d.moved && Math.hypot(dx, dy) < 5) return;
+    if (!d.moved && Math.hypot(dx, dy) < (phone && event.pointerType === "touch" ? 9 : 5)) return;
+    clearTimeout(d.hold);
     d.moved = true;
     setFloat([d.x + dx, d.y + dy]);
   }
   function pointerEnd(event, save) {
     const d = drag.current;
     if (!d || d.id !== event.pointerId) return;
+    clearTimeout(d.hold);
     drag.current = null;
     if (d.moved) {
       suppressed.current = save;
@@ -636,17 +711,18 @@ function Widget({ rpc }) {
   const customText = prefs.customDialogue[role.id] || "";
   const lines = customText.split("\n").map(line => line.trim()).filter(Boolean);
   const dialogues = lines.length ? lines.map(text => text.replaceAll("{称呼}", () => address)) : role.lines.chat.map(addressed);
-  return h("div", { className: "sv-widget", "data-source": source || "unknown" },
+  return h("div", { className: "sv-widget", "data-source": source || "unknown", "data-phone": phone,
+    style: phone ? { "--sv-room": Math.max(1, wall.bottom - 8) + "px" } : undefined },
     h("button", {
       className: "sv-portrait",
-      type: "button", title: role.name + " · 轻点看额度，右键设置",
+      type: "button", title: role.name + (phone ? " · 轻点看额度，长按设置" : " · 轻点看额度，右键设置"),
       "aria-label": role.name + "，查看额度",
-      style: { left: Math.round(x * ratio) / ratio, top: Math.round(y * ratio) / ratio,
+      style: { left: Math.round((wall.left + inset + x) * ratio) / ratio, top: Math.round((wall.top + inset + y) * ratio) / ratio,
         width: pixelWidth / ratio, height: pixelHeight / ratio },
       onPointerDown: pointerDown, onPointerMove: pointerMove,
       onPointerUp: event => pointerEnd(event, true), onPointerCancel: event => pointerEnd(event, false),
       onLostPointerCapture: event => pointerEnd(event, false),
-      onContextMenu: event => { event.preventDefault(); setNotice(null); setPanel("settings"); },
+      onContextMenu: event => { event.preventDefault(); openSettings(); },
       onClick: tap,
     }, h(PortraitBitmap, { imageRef: portraitRef, bounds, width: pixelWidth, height: pixelHeight, mirror: prefs.mirror }),
     h("img", {
@@ -680,7 +756,9 @@ function Widget({ rpc }) {
       h("div", { className: "sv-content", "aria-live": "polite" },
         quotaReading(source, records?.source === source ? records.data : null)),
       source === "deepseek" && h(PeakClock)),
-    panel === "settings" && h("div", { className: "sv-shade", onClick: event => { if (event.target === event.currentTarget) setPanel(""); } },
+    panel === "settings" && h("div", { className: "sv-shade",
+      style: phone ? { left: wall.left, top: wall.top, width: screenWidth, height: screenHeight } : undefined,
+      onClick: event => { if (event.target === event.currentTarget) setPanel(""); } },
       h("section", { className: "sv-settings", role: "dialog", "aria-modal": true, "aria-label": "恒约伴侣设置" },
         h("header", null, h("h2", null, "恒约伴侣"), button("×", () => setPanel(""), "关闭设置")),
         h("div", { className: "sv-preview" },
@@ -696,7 +774,9 @@ function Widget({ rpc }) {
           h("select", { value: prefs.source, onChange: e => patch({ source: e.target.value }) },
             Object.entries(sources).map(([key, label]) => h("option", { key, value: key }, label)))),
         h("div", { className: "sv-setting-row" },
-          h("label", null, "立绘大小 ", h("input", { type: "range", min: 96, max: 220, value: prefs.size, onChange: e => patch({ size: Number(e.target.value) }) })),
+          h("label", null, "立绘大小 ", h("input", { type: "range", min: phone ? 56 : 96, max: phone ? 128 : 220,
+            value: preferredSize,
+            onChange: e => patch({ [phone ? "phoneSize" : "size"]: Number(e.target.value) }) })),
           h("label", null, h("input", { type: "checkbox", checked: prefs.mirror, onChange: e => patch({ mirror: e.target.checked }) }), " 水平翻转"),
           h("label", null, h("input", { type: "checkbox", checked: prefs.tapSound, onChange: e => patch({ tapSound: e.target.checked }) }), " 点击音效")),
         h("fieldset", { className: "sv-rotation" }, h("legend", null, "伴侣提醒"),

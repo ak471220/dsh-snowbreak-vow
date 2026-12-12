@@ -6,6 +6,10 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 
 ## 安装
 
+鸿蒙手机 DSHM 可在插件安装入口填写 `github:ak471220/dsh-snowbreak-vow`，安装后启用「尘白恒约」。与桌面端共用一个包。手机适配已在 DSH Web 触屏模拟环境验证，鸿蒙真机验证待完成。
+
+手机上轻点人物查看额度，再点一下听悄悄话。长按约半秒打开设置，拖动可调整位置。手机立绘大小单独保存。自动模式在手机上找不到模型选择器时默认显示 DeepSeek，可在设置中手动选择来源。
+
 在 DSH 的「插件」页面选择「添加插件」，粘贴 [GitHub 最新版安装地址](https://github.com/ak471220/dsh-snowbreak-vow/releases/latest/download/dsh-snowbreak-vow.tgz)。也可以从 [发行页](https://github.com/ak471220/dsh-snowbreak-vow/releases/latest) 下载 `.tgz` 后选择本地文件。安装后启用插件。已在 DSH 0.2.2-rc.5 的桌面端和 Web 端验证。
 
 ## 使用

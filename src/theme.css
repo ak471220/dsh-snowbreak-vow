@@ -232,3 +232,76 @@
 
 .sv-alert-option { display: inline-flex; align-items: center; gap: 4px; margin: 4px 10px 4px 0; }
 .sv-alert-option input[type=number] { width: 5em; }
+
+.sv-widget[data-phone=true] {
+  -webkit-tap-highlight-color: transparent;
+  font-size: 14px;
+}
+.sv-widget[data-phone=true] .sv-portrait { -webkit-touch-callout: none; }
+.sv-widget[data-phone=true] :is(.sv-quota, .sv-voice) {
+  max-height: var(--sv-room);
+  overscroll-behavior: contain;
+}
+.sv-widget[data-phone=true] .sv-quota .sv-buttons button,
+.sv-widget[data-phone=true] :is(.sv-voice, .sv-settings) header button {
+  width: 38px;
+  height: 38px;
+  font-size: 20px;
+  line-height: 1;
+  touch-action: manipulation;
+}
+.sv-widget[data-phone=true] .sv-shade {
+  box-sizing: border-box;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+           max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+.sv-widget[data-phone=true] .sv-settings {
+  max-height: 100%;
+  min-width: 0;
+  padding: 0 12px 14px;
+  border-radius: 14px;
+  overscroll-behavior: contain;
+  scroll-padding: 60px 0 10px;
+}
+.sv-widget[data-phone=true] .sv-settings > header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 0;
+  background: var(--sv-paper);
+  border-bottom: 1px solid #d3dfe4;
+}
+.sv-widget[data-phone=true] .sv-preview {
+  margin-top: 8px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.sv-widget[data-phone=true] .sv-gallery {
+  grid-template-columns: repeat(auto-fit, minmax(60px, 1fr));
+  max-height: 232px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.sv-widget[data-phone=true] .sv-gallery button {
+  border-radius: 7px;
+  font-size: 12px;
+  padding-block: 6px;
+}
+.sv-widget[data-phone=true] .sv-gallery img { width: 42px; height: 42px; }
+.sv-widget[data-phone=true] .sv-settings :is(button, select, .sv-upload, .sv-alert-option, .sv-setting-row label) {
+  min-height: 38px;
+  box-sizing: border-box;
+}
+.sv-widget[data-phone=true] .sv-settings .sv-upload { display: inline-flex; align-items: center; }
+.sv-widget[data-phone=true] .sv-setting-row { gap: 4px 18px; }
+.sv-widget[data-phone=true] .sv-setting-row label:first-child { width: 100%; }
+.sv-widget[data-phone=true] .sv-setting-row input[type=range] { flex: 1; min-width: 0; }
+.sv-widget[data-phone=true] .sv-settings :is(input, select, textarea) {
+  box-sizing: border-box;
+  max-width: 100%;
+  font-size: 16px;
+}
+.sv-widget[data-phone=true] .sv-settings input[type=checkbox] { width: 18px; height: 18px; }
+.sv-widget[data-phone=true] .sv-settings input[type=number] { min-height: 36px; }
+.sv-widget[data-phone=true] .sv-rotation { min-inline-size: 0; padding: 8px; }
