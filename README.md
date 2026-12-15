@@ -1,6 +1,6 @@
 # 尘白恒约 · DSH 版
 
-DeepSeek Harness 的《尘白禁区》同人窗口伴侣，内置 29 位角色，支持 DeepSeek API 与 Codex 订阅读数。
+DeepSeek Harness 的《尘白禁区》同人窗口伴侣，内置 30 位角色，支持 DeepSeek API 与 Codex 订阅读数。
 
 A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance and Codex subscription quota.
 
@@ -33,9 +33,9 @@ A Snowbreak fan-made companion for DeepSeek Harness with DeepSeek API balance an
 
 在「恒约伴侣 → 伴侣与背景轮换」可分别开启随机换人和额度背景轮播，间隔为 5 到 86400 秒。默认固定角色并使用她的专属背景。轮播图库支持多选添加及逐张移除，留空会回到角色背景。角色设置期间暂停换人。两种间隔和图库均保存在本机。
 
-在「恒约伴侣 → 伴侣提醒」可分别开关低额度、耗尽后恢复和 DeepSeek 低峰提醒，29 位伴侣各有三句专属提示。DSH 界面打开时按选定来源检查读数，默认低额度线为 Codex 20%、DeepSeek 5 元或 1 美元，阈值可改。低峰提醒按北京时间在高峰转入低峰时触发。编辑设置时到达的提醒会在收起界面后显示。
+在「恒约伴侣 → 伴侣提醒」可分别开关低额度、耗尽后恢复和 DeepSeek 低峰提醒，30 位伴侣各有三句专属提示。DSH 界面打开时按选定来源检查读数，默认低额度线为 Codex 20%、DeepSeek 5 元或 1 美元，阈值可改。低峰提醒按北京时间在高峰转入低峰时触发。编辑设置时到达的提醒会在收起界面后显示。
 
-在「恒约伴侣」选择角色，可单独设置她对你的称呼，留空并保存恢复默认。自定义悄悄话可使用 {称呼}。卡罗琳、陶、米拉、萨菲尔、恒沙默认称呼「分析员」，优格默认称呼「分析员哥哥」。
+在「恒约伴侣」选择角色，可单独设置她对你的称呼，留空并保存恢复默认。自定义悄悄话可使用 {称呼}。卡罗琳、陶、米拉、萨菲尔、恒沙默认称呼「分析员」，优格默认称呼「分析员哥哥」，瑟茜和露娜默认称呼「主管」。
 
 额度卡的「今日预估」统计本机 DSH 的 DeepSeek 账号登录和官方 API Key 回复。账号登录会补读本机当天的会话记录，并与实时事件去重；API Key 沿用插件启用以来的本地账本。账号登录用量按 API 单价折算，可能与账户实际扣款不同。根据回复完成时间、模型、缓存与输入输出量，按 2026-12-10 核对的[人民币价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)和[美元价格](https://api-docs.deepseek.com/quick_start/pricing/)估算，以官方账单为准。旧版只记录 Token 总数；缺少明细或单价时显示「待计价」或「部分预估」。
 

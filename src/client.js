@@ -280,6 +280,9 @@ function formatWindow(s) {
 function percentage(w) {
   return w.left.toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + "%";
 }
+function expired(w, now) {
+  return w.reset > 0 && w.reset * 1000 <= now;
+}
 function resetTime(w) {
   return w.reset ? new Date(w.reset * 1000).toLocaleString("zh-CN", {
     month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
@@ -320,12 +323,16 @@ function quotaReading(source, data) {
       ? "请在 DSH 的 Codex 订阅插件中登录。"
       : "Codex 读数暂不可用。请确认订阅插件已启用并登录。");
   }
-  return h("div", { className: "sv-limits" }, data.windows.map(w =>
-    h("div", { className: "sv-window", key: w.seconds },
-      h("div", { className: "sv-pair" }, h("span", null, formatWindow(w.seconds)), h("strong", null, percentage(w))),
-      h("div", { className: "sv-meter", "aria-hidden": true }, h("i", { style: { width: w.left + "%" } })),
-      h("div", { className: "sv-reset" }, resetTime(w))))
-  );
+  const now = Date.now();
+  return h("div", { className: "sv-limits" }, data.windows.map(w => {
+    const pending = expired(w, now);
+    return h("div", { className: "sv-window", key: w.seconds },
+      h("div", { className: "sv-pair" }, h("span", null, formatWindow(w.seconds)),
+        h("strong", null, pending ? "—" : percentage(w))),
+      h("div", { className: "sv-meter", "aria-hidden": true, style: pending ? { visibility: "hidden" } : undefined },
+        !pending && h("i", { style: { width: w.left + "%" } })),
+      h("div", { className: "sv-reset" }, pending ? "已到重置时间，待同步" : resetTime(w)));
+  }));
 }
 
 function Widget({ rpc }) {
@@ -538,10 +545,33 @@ function Widget({ rpc }) {
     return () => clearInterval(timer);
   }, [prefs.source, watching, !!panel]);
   const readingQuota = panel === "quota";
+  const resetChecked = useRef(0);
+  useEffect(() => {
+    if ((!readingQuota && !watching) || source !== "codex" ||
+        records?.source !== "codex" || records.data.status !== "ready") return;
+    // Recheck each reset once, even if the host keeps returning the old window.
+    const now = Date.now();
+    const resets = records.data.windows.map(w => w.reset).filter(t => t > resetChecked.current);
+    const next = Math.min(...resets) * 1000;
+    // The normal poll will reschedule distant deadlines.
+    if (next - now <= 90000) {
+      const timer = setTimeout(() => {
+        const due = Math.max(0, ...resets.filter(t => t * 1000 <= Date.now()));
+        if (due <= resetChecked.current) return;
+        resetChecked.current = due;
+        forceNext.current = true;
+        setUpdate(n => n + 1);
+      }, Math.max(0, next - now + 10));
+      return () => clearTimeout(timer);
+    }
+  }, [readingQuota, watching, source, records]);
   useEffect(() => {
     if ((!readingQuota && !watching) || !source) return;
     const controller = new AbortController();
+    let fetching = false;
     const read = async (force = false) => {
+      if (fetching) return;
+      fetching = true;
       try {
         const timeout = AbortSignal.any([controller.signal, AbortSignal.timeout(28000)]);
         const data = source === "codex" ? await readCodex(rpc, force, timeout) : await readDeepSeek(force, timeout);
@@ -549,7 +579,7 @@ function Widget({ rpc }) {
         setRecords({ source, data });
         if (data.status !== "ready" || !watching) return;
         const readings = source === "codex" ? data.windows
-          .filter(w => !w.reset || w.reset > Date.now() / 1000)
+          .filter(w => !expired(w, Date.now()))
           .map(w => ({ key: "codex:" + w.seconds, value: w.left, threshold: prefs.low,
             cycle: w.reset || 0, text: "Codex " + formatWindow(w.seconds) + "剩余 " + percentage(w) }))
           : data.balances.map(b => ({ key: "deepseek:" + b.currency, value: Number(b.amount),
@@ -572,6 +602,8 @@ function Widget({ rpc }) {
           ([kind, texts]) => ({ kind, text: texts.join("，") }))]);
       } catch {
         if (!controller.signal.aborted) setRecords({ source, data: { status: "unavailable" } });
+      } finally {
+        fetching = false;
       }
     };
     void read(forceNext.current);
